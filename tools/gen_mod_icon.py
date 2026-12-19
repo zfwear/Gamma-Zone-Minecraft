@@ -1,167 +1,208 @@
 # -*- coding: utf-8 -*-
-"""Generate the 64x64 pixel-art mod icon (icon.png) for Gamma Zone (pure Python, no deps)."""
+"""Generate the 64x64 pixel-art mod icon (icon.png) for Gamma Zone (pure Python, no deps).
+
+Motif: one bold, glowing lowercase gamma (γ) as the single hero element on a dark rounded tile,
+surrounded by four thin cyan zone corner brackets.
+"""
 import math
 import os
 import struct
 import zlib
 
-W = H = 64
+OUT = 64
+N = 32          # logical pixel grid: one logical cell = 2x2 output pixels (crisp pixel-art edges)
+S = OUT // N
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_JAR = os.path.normpath(os.path.join(HERE, "..", "src", "main", "resources", "icon.png"))
 OUT_ROOT = os.path.normpath(os.path.join(HERE, "..", "icon.png"))
 
 
-def clamp(v, lo, hi):
+def clamp(v, lo=0.0, hi=1.0):
     return lo if v < lo else hi if v > hi else v
 
 
-def hexc(s):
-    s = s.lstrip("#")
-    return (int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
+def inside_tile(px, py):
+    """Rounded-square tile mask in logical coordinates (0..N)."""
+    cx = cy = N / 2.0
+    hs = N / 2.0
+    radius = 6.5
+    qx = abs(px - cx) - hs + radius
+    qy = abs(py - cy) - hs + radius
+    d = math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - radius
+    return d <= 0.0
 
 
-def blend(dst, src):
-    sr, sg, sb, sa = src
-    dr, dg, db, da = dst
-    if sa <= 0:
-        return dst
-    if da == 0:
-        return (sr, sg, sb, sa)
-    sa_f = sa / 255.0
-    da_f = da / 255.0
-    out_a = sa_f + da_f * (1.0 - sa_f)
-    r = (sr * sa_f + dr * da_f * (1.0 - sa_f)) / out_a
-    g = (sg * sa_f + dg * da_f * (1.0 - sa_f)) / out_a
-    b = (sb * sa_f + db * da_f * (1.0 - sa_f)) / out_a
-    return (int(round(clamp(r, 0, 255))), int(round(clamp(g, 0, 255))), int(round(clamp(b, 0, 255))), int(round(out_a * 255)))
+def chaikin(pts, iters):
+    for _ in range(iters):
+        out = [pts[0]]
+        for i in range(len(pts) - 1):
+            p, q = pts[i], pts[i + 1]
+            out.append((0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]))
+            out.append((0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]))
+        out.append(pts[-1])
+        pts = out
+    return pts
 
 
-def put(img, x, y, color, alpha=255.0):
-    if 0 <= x < W and 0 <= y < H and alpha > 1.5:
-        r, g, b = color
-        img[y][x] = blend(img[y][x], (r, g, b, int(clamp(alpha, 0, 255))))
+def seg_dist(px, py, a, b):
+    vx, vy = b[0] - a[0], b[1] - a[1]
+    wx, wy = px - a[0], py - a[1]
+    l2 = vx * vx + vy * vy
+    t = 0.0 if l2 == 0 else max(0.0, min(1.0, (wx * vx + wy * vy) / l2))
+    return math.hypot(px - (a[0] + vx * t), py - (a[1] + vy * t))
 
 
-def new_img():
-    return [[(0, 0, 0, 0) for _ in range(W)] for _ in range(H)]
+def poly_sdf(px, py, strokes):
+    d = 1e9
+    for pts, r in strokes:
+        for i in range(len(pts) - 1):
+            d = min(d, seg_dist(px, py, pts[i], pts[i + 1]) - r)
+    return d
 
 
-def sdf_round_rect(px, py, cx, cy, hw, hh, rad):
-    qx = abs(px - cx) - hw + rad
-    qy = abs(py - cy) - hh + rad
-    return math.hypot(max(qx, 0.0), max(qy, 0.0)) + min(max(qx, qy), 0.0) - rad
+# --- lowercase gamma glyph -------------------------------------------------------------------
+LEFT_ARM = [(8.0, 5.9), (17.3, 15.5)]
+DESCENDER = chaikin([(24.0, 5.9), (20.7, 10.6), (18.5, 14.9), (16.9, 18.9),
+                     (15.8, 22.4), (14.1, 24.9), (11.4, 25.9), (8.7, 25.4), (7.2, 23.7)], 3)
+STROKES = [(LEFT_ARM, 1.52), (DESCENDER, 1.52)]
 
 
-def rrect(img, cx, cy, hw, hh, rad, color, alpha=255.0):
-    for y in range(H):
-        for x in range(W):
-            d = sdf_round_rect(x + 0.5, y + 0.5, cx, cy, hw, hh, rad)
-            cov = clamp(0.5 - d, 0.0, 1.0)
-            put(img, x, y, color, cov * alpha)
+def glyph_sdf(px, py):
+    return poly_sdf(px, py, STROKES)
 
 
-def rrect_ring(img, cx, cy, hw, hh, rad, thick, color, alpha=255.0):
-    for y in range(H):
-        for x in range(W):
-            d = sdf_round_rect(x + 0.5, y + 0.5, cx, cy, hw, hh, rad)
-            cov = clamp(0.5 - abs(d + thick / 2.0) + thick / 2.0, 0.0, 1.0) if False else clamp(0.5 + thick / 2.0 - abs(d), 0.0, 1.0)
-            put(img, x, y, color, cov * alpha)
+# --- colors ----------------------------------------------------------------------------------
+BG_TOP = (13, 16, 30)
+BG_BOTTOM = (22, 27, 50)
+GLOW = (160, 255, 90)
+CYAN = (79, 233, 255)
+OUTLINE = (9, 13, 24)
+G_TOP = (255, 247, 150)
+G_MID = (200, 255, 60)
+G_BOTTOM = (110, 214, 34)
 
 
-def disc(img, cx, cy, r, color, alpha=255.0):
-    for y in range(H):
-        for x in range(W):
-            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
-            put(img, x, y, color, clamp(r + 0.5 - d, 0.0, 1.0) * alpha)
+def glyph_gradient(y):
+    """y in logical units; returns (r,g,b) for the glyph fill."""
+    t = clamp((y - 4.2) / (27.2 - 4.2))
+    if t < 0.5:
+        u = t / 0.5
+        return [G_TOP[i] + (G_MID[i] - G_TOP[i]) * u for i in range(3)]
+    u = (t - 0.5) / 0.5
+    return [G_MID[i] + (G_BOTTOM[i] - G_MID[i]) * u for i in range(3)]
 
 
-def ring(img, cx, cy, r_out, r_in, color, alpha=255.0):
-    for y in range(H):
-        for x in range(W):
-            d = math.hypot(x + 0.5 - cx, y + 0.5 - cy)
-            cov = clamp(r_out + 0.5 - d, 0.0, 1.0) * clamp(d - r_in + 0.5, 0.0, 1.0)
-            put(img, x, y, color, cov * alpha)
-
-
-def rect(img, x0, y0, x1, y1, color, alpha=255.0):
-    for y in range(H):
-        for x in range(W):
-            px, py = x + 0.5, y + 0.5
-            cov_x = clamp(min(px - x0, x1 - px) + 0.5, 0.0, 1.0)
-            cov_y = clamp(min(py - y0, y1 - py) + 0.5, 0.0, 1.0)
-            put(img, x, y, color, cov_x * cov_y * alpha)
+def bracket_cells(inset, arm, corner):
+    """Cell coordinates of one L-shaped corner bracket (1 logical cell thick)."""
+    lo = inset
+    hi = N - 1 - inset
+    cells = []
+    if corner == 'TL':
+        cells += [(lo + i, lo) for i in range(arm)] + [(lo, lo + i) for i in range(arm)]
+    elif corner == 'TR':
+        cells += [(hi - i, lo) for i in range(arm)] + [(hi, lo + i) for i in range(arm)]
+    elif corner == 'BL':
+        cells += [(lo + i, hi) for i in range(arm)] + [(lo, hi - i) for i in range(arm)]
+    else:
+        cells += [(hi - i, hi) for i in range(arm)] + [(hi, hi - i) for i in range(arm)]
+    return cells
 
 
 def build_icon():
-    img = new_img()
+    # logical masks
+    glyph = [[False] * N for _ in range(N)]
+    for y in range(N):
+        for x in range(N):
+            glyph[y][x] = glyph_sdf(x + 0.5, y + 0.5) <= 0.0
 
-    # 1. 圆角方形底板：深紫到深蓝的竖向渐变
-    top = hexc("1b1238")
-    bot = hexc("2c1f63")
-    for y in range(H):
-        t = y / (H - 1)
-        base = (
-            int(top[0] + (bot[0] - top[0]) * t),
-            int(top[1] + (bot[1] - top[1]) * t),
-            int(top[2] + (bot[2] - top[2]) * t),
-        )
-        for x in range(W):
-            d = sdf_round_rect(x + 0.5, y + 0.5, 32, 32, 29.5, 29.5, 9.0)
-            cov = clamp(0.5 - d, 0.0, 1.0)
-            if cov > 0:
-                # 轻微暗角
-                vig = 1.0 - 0.22 * clamp((math.hypot(x + 0.5 - 32, y + 0.5 - 32) / 44.0) ** 2, 0.0, 1.0)
-                col = (int(base[0] * vig), int(base[1] * vig), int(base[2] * vig))
-                put(img, x, y, col, cov * 255.0)
+    def solid(x, y):
+        return 0 <= x < N and 0 <= y < N and glyph[y][x]
 
-    # 2. 金色描边
-    rrect_ring(img, 32, 32, 29.5, 29.5, 9.0, 2.2, hexc("f4c542"), 255.0)
-    rrect_ring(img, 32, 32, 27.4, 27.4, 8.0, 0.8, hexc("fff2b0"), 170.0)
+    outline = [[False] * N for _ in range(N)]
+    for y in range(N):
+        for x in range(N):
+            if glyph[y][x]:
+                continue
+            near = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if (dx or dy) and solid(x + dx, y + dy):
+                        near = True
+            outline[y][x] = near
 
-    # 3. 青色片区角框（L 形四角 + 小方块角点）
-    cyan = hexc("5ff0ff")
-    cyan_d = hexc("2fb8d8")
-    inset = 9.0
-    arm = 9.0
-    thick = 2.4
-    lo, hi = inset, 64.0 - inset
-    for (cx, sy, sx) in ((lo, -1, 1), (hi, -1, -1), (lo, 1, 1), (hi, 1, -1)):
-        cy = lo if sy == -1 else hi
-        x0, x1 = (cx, cx + arm) if sx == 1 else (cx - arm, cx)
-        y0, y1 = (cy, cy + thick) if sy == -1 else (cy - thick, cy)
-        rect(img, x0, y0, x1, y1, cyan_d)
-        rect(img, x0 + (0.4 if sx == 1 else 0), y0 + (0.4 if sy == -1 else 0), x1 - (0.4 if sx == -1 else 0), y1 - (0.4 if sy == 1 else 0), cyan)
-        # 角点小方块
-        bx0, bx1 = (cx - 2.6, cx + 2.6) if sx == 1 else (cx - 2.6, cx + 2.6)
-        by0, by1 = (cy - 2.6, cy + 2.6)
-        rect(img, bx0, by0, bx1, by1, hexc("171226"))
-        rect(img, bx0 + 0.8, by0 + 0.8, bx1 - 0.8, by1 - 0.8, cyan)
-        rect(img, bx0 + 1.6, by0 + 1.6, bx0 + 2.6, by0 + 2.6, hexc("e8fdff"))
+    brackets = [[False] * N for _ in range(N)]
+    for corner in ('TL', 'TR', 'BL', 'BR'):
+        for (cx, cy) in bracket_cells(2, 5, corner):
+            if 0 <= cx < N and 0 <= cy < N and inside_tile(cx + 0.5, cy + 0.5):
+                brackets[cy][cx] = True
 
-    # 4. 中央发光伽马核心
-    disc(img, 32, 32, 16.2, hexc("171226"))       # 外描边
-    disc(img, 32, 32, 14.6, hexc("3a2870"))       # 深紫环底
-    ring(img, 32, 32, 13.6, 11.4, hexc("6d4fd6"))  # 紫色环
-    ring(img, 32, 32, 12.6, 11.8, hexc("9d86f0"), 200.0)
-    disc(img, 32, 32, 10.4, hexc("1c1438"))       # 内腔
-    disc(img, 32, 32, 9.2, hexc("5f9e24"))        # 光晕
-    disc(img, 32, 32, 7.4, hexc("b9f53e"))
-    disc(img, 32, 32, 5.2, hexc("e6ff8a"))
-    disc(img, 31.4, 31.2, 2.7, hexc("fbffe2"))
-    disc(img, 30.8, 30.6, 1.3, hexc("ffffff"))
+    # per-cell bevel flags: +1 highlight (upper-left edge), -1 shade (lower-right edge)
+    bevel = [[0] * N for _ in range(N)]
+    for y in range(N):
+        for x in range(N):
+            if not glyph[y][x]:
+                continue
+            if not solid(x - 1, y - 1) and not solid(x - 1, y) and not solid(x, y - 1):
+                bevel[y][x] = 1
+            elif not solid(x + 1, y + 1) and not solid(x + 1, y) and not solid(x, y + 1):
+                bevel[y][x] = -1
 
-    # 5. 四颗漂浮光点
-    for (sx, sy) in ((13.5, 15.5), (50.5, 17.0), (48.5, 49.5), (16.5, 47.5)):
-        disc(img, sx, sy, 1.35, hexc("e9ff8a"))
-        disc(img, sx - 0.3, sy - 0.3, 0.55, hexc("ffffff"))
+    # render 64x64 output
+    img = [[(0, 0, 0, 0) for _ in range(OUT)] for _ in range(OUT)]
+    for oy in range(OUT):
+        for ox in range(OUT):
+            lx = (ox + 0.5) / S
+            ly = (oy + 0.5) / S
+            if not inside_tile(lx, ly):
+                continue
+            cell_x = min(N - 1, int(lx))
+            cell_y = min(N - 1, int(ly))
+            t = ly / N
+            # base tile gradient + vignette
+            vig = 1.0 - 0.28 * clamp((math.hypot(lx - N / 2.0, ly - N / 2.0) / 22.0) ** 2)
+            r = (BG_TOP[0] + (BG_BOTTOM[0] - BG_TOP[0]) * t) * vig
+            g = (BG_TOP[1] + (BG_BOTTOM[1] - BG_TOP[1]) * t) * vig
+            b = (BG_TOP[2] + (BG_BOTTOM[2] - BG_TOP[2]) * t) * vig
+
+            if glyph[cell_y][cell_x]:
+                gc = glyph_gradient(ly)
+                r, g, b = gc[0], gc[1], gc[2]
+                bv = bevel[cell_y][cell_x]
+                if bv > 0:
+                    r = r + (255 - r) * 0.45
+                    g = g + (255 - g) * 0.45
+                    b = b + (240 - b) * 0.45
+                elif bv < 0:
+                    r = r + (25 - r) * 0.32
+                    g = g + (55 - g) * 0.32
+                    b = b + (10 - b) * 0.32
+            elif outline[cell_y][cell_x]:
+                r, g, b = OUTLINE
+            elif brackets[cell_y][cell_x]:
+                r, g, b = CYAN
+            else:
+                # smooth glow behind the glyph
+                d = glyph_sdf(lx, ly)
+                if d > 0.0:
+                    a = 0.40 * math.exp(-d / 2.7)
+                    if a > 0.003:
+                        r = GLOW[0] * a + r * (1.0 - a)
+                        g = GLOW[1] * a + g * (1.0 - a)
+                        b = GLOW[2] * a + b * (1.0 - a)
+
+            img[oy][ox] = (int(round(clamp(r, 0, 255))), int(round(clamp(g, 0, 255))),
+                           int(round(clamp(b, 0, 255))), 255)
     return img
 
 
 def save_png(img, path):
+    h = len(img)
+    w = len(img[0])
     raw = bytearray()
-    for y in range(H):
+    for y in range(h):
         raw.append(0)
-        for x in range(W):
+        for x in range(w):
             raw.extend(img[y][x])
 
     def chunk(tag, data):
@@ -169,7 +210,7 @@ def save_png(img, path):
         return c + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
 
     png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0))
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
     png += chunk(b"IDAT", zlib.compress(bytes(raw), 9))
     png += chunk(b"IEND", b"")
     os.makedirs(os.path.dirname(path), exist_ok=True)
