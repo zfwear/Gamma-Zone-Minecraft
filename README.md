@@ -1,5 +1,7 @@
 # Gamma Zone（伽马片区）
 
+![Gamma Zone 图标](icon.png)
+
 一个给 Minecraft 加“亮度片区”的小模组：在指定的立方区域里，把里面所有玩家的伽马值（亮度）改成片区设定的值，适合那些不想满地插火把、但又想看清内部的大建筑。
 
 适配版本：**Minecraft 1.21.1 + NeoForge 21.1.x**（NeoForge 1.21.1 的正式版）。开发和测试用的是 NeoForge 21.1.248，依赖声明放宽到 21.1.0 ~ 21.1.x 整个系列；其他 Minecraft 版本没有适配。
@@ -153,7 +155,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File gamma-zone\build.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File gamma-zone\tools\run_selftest.ps1
 ```
 
-产物在 `dist/gammazone-1.0.0.jar`。`tools/run_selftest.ps1` 会跑那个离线自测（不启动游戏，直接对着运行库测片区存储、NBT、形状判定、网络负载编解码、光影亮度函数这些），当前 122 项。
+产物在 `dist/gammazone-1.0.0.jar`。`tools/run_selftest.ps1` 会跑那个离线自测（不启动游戏，直接对着运行库测片区存储、NBT、形状判定、网络负载编解码、光影亮度函数这些）。
+
+模组图标是 64×64 的像素画，由 `tools/gen_mod_icon.py` 生成（纯 Python，无第三方依赖），输出到 `src/main/resources/icon.png`（打进 jar，供模组列表显示）和项目根目录的 `icon.png`（README 用）。
 
 ## 已知问题和说明
 

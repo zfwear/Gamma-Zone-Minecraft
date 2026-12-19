@@ -7,6 +7,7 @@ modId="gammazone"
 version="1.0.0"
 displayName="Gamma Zone"
 authors="Zfwear"
+logoFile="icon.png"
 displayTest="IGNORE_ALL_VERSION"
 description='''Defines cubic regions ("gamma zones") that change the brightness (gamma) for every player inside, so large builds stay visible without placing lights.
 The server owns zone data, commands and items. Clients with the same jar get a real gamma override; vanilla clients get a hidden night-vision fallback instead. Built for Minecraft 1.21.1 and NeoForge 21.1.x.'''
