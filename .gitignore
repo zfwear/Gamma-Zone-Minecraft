@@ -1,0 +1,13 @@
+# build output
+build/
+out/
+.gradle/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# misc
+run/
+*.log

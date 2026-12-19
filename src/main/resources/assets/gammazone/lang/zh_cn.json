@@ -1,0 +1,31 @@
+{
+  "itemGroup.gammazone": "伽马片区",
+
+  "item.gammazone.zone_ruler": "片区标尺",
+  "item.gammazone.gamma_core": "伽马值片区核心",
+  "item.gammazone.gamma_tuner": "伽马值调谐器",
+  "item.gammazone.zone_eraser": "片区清除器",
+  "item.gammazone.zone_probe": "片区探针",
+  "item.gammazone.zone_manager": "片区管理器",
+
+  "tooltip.gammazone.zone_ruler.1": "右键方块：第一次设置起点，第二次设置终点",
+  "tooltip.gammazone.zone_ruler.2": "选区完成后再次右键方块：以该点重新开始选区",
+  "tooltip.gammazone.zone_ruler.3": "潜行+右键空气：清除选区",
+
+  "tooltip.gammazone.gamma_core.1": "片区内直接右键：打开该片区的设置界面（平滑、速率、全高、形状、提示）",
+  "tooltip.gammazone.gamma_core.2": "潜行+右键，或在片区外右键：按选区创建片区；无选区时对准方块按默认半径创建立方片区",
+  "tooltip.gammazone.gamma_core.3": "新片区使用配置中的默认伽马、平滑过渡与全高设置",
+
+  "tooltip.gammazone.gamma_tuner.1": "右键：目标片区伽马 +步长",
+  "tooltip.gammazone.gamma_tuner.2": "潜行+右键：目标片区伽马 -步长",
+  "tooltip.gammazone.gamma_tuner.3": "目标：所在片区，否则附近最近的片区",
+
+  "tooltip.gammazone.zone_eraser.1": "右键：清除当前生效的片区",
+  "tooltip.gammazone.zone_eraser.2": "不在片区内时清除附近最近的片区",
+
+  "tooltip.gammazone.zone_probe.1": "右键：查看所在片区 / 附近片区",
+  "tooltip.gammazone.zone_probe.2": "潜行+右键：列出当前维度全部片区",
+
+  "tooltip.gammazone.zone_manager.1": "右键：打开片区管理界面（传送 / 复制到此 / 移到此 / 删除）",
+  "tooltip.gammazone.zone_manager.2": "需要管理权限（默认权限等级 2，管理员/OP）"
+}

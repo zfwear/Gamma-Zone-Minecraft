@@ -1,0 +1,31 @@
+{
+  "itemGroup.gammazone": "Gamma Zone",
+
+  "item.gammazone.zone_ruler": "Zone Ruler",
+  "item.gammazone.gamma_core": "Gamma Value Zone Core",
+  "item.gammazone.gamma_tuner": "Gamma Value Tuner",
+  "item.gammazone.zone_eraser": "Zone Eraser",
+  "item.gammazone.zone_probe": "Zone Probe",
+  "item.gammazone.zone_manager": "Zone Manager",
+
+  "tooltip.gammazone.zone_ruler.1": "Right-click a block: first click sets the start, second click sets the end",
+  "tooltip.gammazone.zone_ruler.2": "Right-click again after completion: start a new selection from that point",
+  "tooltip.gammazone.zone_ruler.3": "Sneak + right-click air: clear selection",
+
+  "tooltip.gammazone.gamma_core.1": "Right-click inside a zone: open its settings (smooth, speed, full height, shape, entry text)",
+  "tooltip.gammazone.gamma_core.2": "Sneak + right-click, or right-click outside a zone: create from selection; with no selection, right-click a block for a default-radius cube",
+  "tooltip.gammazone.gamma_core.3": "New zones use the default gamma, smooth transition and full-height settings from config",
+
+  "tooltip.gammazone.gamma_tuner.1": "Right-click: increase target zone gamma by step",
+  "tooltip.gammazone.gamma_tuner.2": "Sneak + right-click: decrease target zone gamma by step",
+  "tooltip.gammazone.gamma_tuner.3": "Target: the zone you are in, otherwise the nearest one",
+
+  "tooltip.gammazone.zone_eraser.1": "Right-click: remove the zone currently affecting you",
+  "tooltip.gammazone.zone_eraser.2": "Outside a zone: remove the nearest one",
+
+  "tooltip.gammazone.zone_probe.1": "Right-click: inspect zones at your position / nearby",
+  "tooltip.gammazone.zone_probe.2": "Sneak + right-click: list all zones in this dimension",
+
+  "tooltip.gammazone.zone_manager.1": "Right-click: open the zone manager (teleport / copy here / move here / delete)",
+  "tooltip.gammazone.zone_manager.2": "Requires management permission (default permission level 2, operator)"
+}
