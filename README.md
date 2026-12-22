@@ -203,4 +203,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File gamma-zone\tools\run_selftes
 
 ## 许可
 
-MIT，见 `LICENSE`。
+MITNC-1.0（MIT + NO CLAUDE License，SPDX：`LicenseRef-MITNC-1.0`）：在 MIT 基础上排除 Anthropic, PBC 及其关联方、代理和自动化系统使用，其余人可按 MIT 条款自由使用、修改、分发和商用；完整条款见 `LICENSE`。
