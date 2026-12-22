@@ -13,6 +13,7 @@ public final class GammaClientConfig {
     public static final ModConfigSpec.BooleanValue SHOW_HUD;
     public static final ModConfigSpec.BooleanValue SHOW_BOUNDARIES;
     public static final ModConfigSpec.BooleanValue SHOW_ENTRY_MESSAGES;
+    public static final ModConfigSpec.BooleanValue SHOW_LEAVE_MESSAGES;
     public static final ModConfigSpec.BooleanValue PERSONAL_GAMMA_ENABLED;
     public static final ModConfigSpec.DoubleValue PERSONAL_GAMMA;
     public static final ModConfigSpec.IntValue HUD_OFFSET_X;
@@ -32,8 +33,11 @@ public final class GammaClientConfig {
             .comment("手持片区道具时，用线框显示附近（或有权限查看的）片区边界")
             .define("showBoundaries", true);
         SHOW_ENTRY_MESSAGES = builder
-            .comment("是否显示进入/离开片区时屏幕下方动作栏的提示文字（服务端装有本模组时生效）")
+            .comment("是否显示进入片区时的提示文字（服务端装有本模组时生效；关闭不影响离开提示）")
             .define("showEntryMessages", true);
+        SHOW_LEAVE_MESSAGES = builder
+            .comment("是否显示离开片区时的提示文字（独立于进入提示开关）")
+            .define("showLeaveMessages", true);
         PERSONAL_GAMMA_ENABLED = builder
             .comment("个人伽马固定：开启后忽略片区带来的亮度变化，把自己的伽马值锁定为 personalGamma（只影响本机画面）")
             .define("personalGammaEnabled", false);
@@ -71,6 +75,11 @@ public final class GammaClientConfig {
 
     public static void setShowEntryMessages(boolean value) {
         SHOW_ENTRY_MESSAGES.set(value);
+        SPEC.save();
+    }
+
+    public static void setShowLeaveMessages(boolean value) {
+        SHOW_LEAVE_MESSAGES.set(value);
         SPEC.save();
     }
 

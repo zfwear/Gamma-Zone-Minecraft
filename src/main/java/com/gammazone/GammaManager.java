@@ -12,8 +12,11 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
+import com.gammazone.GammaNetwork.BoostZone;
+import com.gammazone.GammaNetwork.BoostZonesPayload;
 import com.gammazone.GammaNetwork.GammaStatePayload;
 import com.gammazone.GammaNetwork.NearbyZonesPayload;
+import com.gammazone.GammaNetwork.PromptStyle;
 import com.gammazone.GammaNetwork.OpenZoneSettingsPayload;
 import com.gammazone.GammaNetwork.ZoneBox;
 import com.gammazone.GammaNetwork.ZoneEntry;
@@ -38,6 +41,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.extensions.ICommonPacketListener;
 import net.neoforged.neoforge.network.PacketDistributor;
 import org.slf4j.Logger;
@@ -64,8 +68,9 @@ public final class GammaManager {
         float lastSentSpeed;
         String lastSentZone = "";
         String lastRegionId;
-        boolean lastRegionAnnounce;
+        boolean lastRegionLeaveAnnounce;
         String lastOverlaySig = "";
+        String lastBoostSig = "";
         boolean fallbackApplied;
     }
 
@@ -79,6 +84,7 @@ public final class GammaManager {
         if (++overlayTimer >= OVERLAY_INTERVAL_TICKS) {
             overlayTimer = 0;
             sendZoneOverlays(server);
+            sendBoostZones(server);
         }
     }
 
@@ -134,10 +140,15 @@ public final class GammaManager {
     /** 客户端握手：标记为已安装模组，清除可能已施加的回退夜视并立即同步一次状态。 */
     public static void onClientHello(ServerPlayer player) {
         UUID id = player.getUUID();
-        MODDED_CLIENTS.add(id);
+        boolean first = MODDED_CLIENTS.add(id);
         PlayerState st = STATES.computeIfAbsent(id, k -> new PlayerState());
         if (st.fallbackApplied) {
             clearFallback(player, st);
+        }
+        if (first) {
+            LOGGER.info("[gammazone] 模组客户端握手成功: {}", player.getGameProfile().getName());
+            st.lastOverlaySig = "";
+            st.lastBoostSig = "";
         }
         evaluate(player, true);
     }
@@ -152,8 +163,19 @@ public final class GammaManager {
         SelectionManager.remove(id);
     }
 
+    /** 实时判断玩家是否为已协商本模组通道的模组客户端（不依赖握手包是否到达）。 */
+    public static boolean isModdedClient(ServerPlayer player) {
+        return player != null && hasClientChannel(player, GammaStatePayload.TYPE);
+    }
+
     public static boolean isModdedClient(UUID id) {
         return MODDED_CLIENTS.contains(id);
+    }
+
+    /** 该玩家当前是否被服务端施加了隐藏夜视回退。 */
+    public static boolean isFallbackApplied(ServerPlayer player) {
+        PlayerState st = player == null ? null : STATES.get(player.getUUID());
+        return st != null && st.fallbackApplied;
     }
 
     /** 调谐 / 清除的目标片区：优先取玩家当前生效片区，否则取附近最近的片区。 */
@@ -188,21 +210,59 @@ public final class GammaManager {
         return null;
     }
 
+    /** 按连续坐标取生效片区（用于防刷怪等实体坐标判定）。 */
+    public static GammaRegion effectiveAt(GammaZoneData data, ResourceLocation dim, double x, double y, double z) {
+        return effectiveAt(data, dim, x, y, z, GammaConfig.MIN_ZONE_VOLUME.get());
+    }
+
+    /** 纯函数版本：显式传入过滤小片区的最小体积（0 不过滤），便于离线测试。 */
+    public static GammaRegion effectiveAt(GammaZoneData data, ResourceLocation dim, double x, double y, double z, int minVolume) {
+        GammaRegion best = null;
+        for (GammaRegion r : data.inDimension(dim)) {
+            if ((minVolume > 0 && r.volume() < minVolume) || !r.contains(x, y, z)) {
+                continue;
+            }
+            if (best == null || GammaZoneData.EFFECTIVE_ORDER.compare(r, best) < 0) {
+                best = r;
+            }
+        }
+        return best;
+    }
+
+    /** 该坐标是否处于开启了“防刷怪”的生效片区内。 */
+    public static boolean isNoSpawnAt(GammaZoneData data, ResourceLocation dim, double x, double y, double z) {
+        return isNoSpawnAt(data, dim, x, y, z, GammaConfig.MIN_ZONE_VOLUME.get());
+    }
+
+    public static boolean isNoSpawnAt(GammaZoneData data, ResourceLocation dim, double x, double y, double z, int minVolume) {
+        GammaRegion r = effectiveAt(data, dim, x, y, z, minVolume);
+        return r != null && r.noSpawn;
+    }
+
     /** 纯函数：单次放置尺寸是否在非管理员上限内（任一边长上限为 0 视为禁止）。 */
     public static boolean fitLimit(int dx, int dy, int dz, int maxX, int maxY, int maxZ) {
         return maxX > 0 && maxY > 0 && maxZ > 0 && dx <= maxX && dy <= maxY && dz <= maxZ;
     }
 
-    /** 发送进出提示：装了模组的客户端走可选通道（可被本机 showEntryMessages 关闭），其余走原版动作栏。 */
-    public static void sendZoneHint(ServerPlayer player, String text) {
+    /** 发送进出提示：装了模组的客户端走可选通道（按该片区样式渲染自定义提示层），其余走原版动作栏。 */
+    public static void sendZoneHint(ServerPlayer player, String text, boolean leave, PromptStyle style) {
         if (text == null || text.isEmpty()) {
             return;
         }
-        if (MODDED_CLIENTS.contains(player.getUUID()) && hasClientChannel(player, ZoneHintPayload.TYPE)) {
-            PacketDistributor.sendToPlayer(player, new ZoneHintPayload(text));
+        if (hasClientChannel(player, ZoneHintPayload.TYPE)) {
+            PromptStyle safe = (style == null ? PromptStyle.defaults() : style).sanitized();
+            PacketDistributor.sendToPlayer(player, new ZoneHintPayload(text, leave, safe));
         } else {
             player.displayClientMessage(Component.literal(text), true);
         }
+    }
+
+    /** 计算片区进入提示的最终文本（自定义文字或默认文字，已替换 & 颜色代码与 %player%）。 */
+    public static String buildEnterText(GammaRegion region, ServerPlayer player) {
+        if (!region.enterText.isEmpty()) {
+            return translateColorCodes(region.enterText).replace("%player%", player.getGameProfile().getName());
+        }
+        return "§b[伽马片区] §r进入 §e" + region.displayName() + " §7(γ=" + formatGamma(region.gamma) + ")";
     }
 
     // ------------------------------------------------------------------ 每 tick 判定
@@ -218,7 +278,13 @@ public final class GammaManager {
 
         UUID id = player.getUUID();
         PlayerState st = STATES.computeIfAbsent(id, k -> new PlayerState());
-        boolean modded = MODDED_CLIENTS.contains(id);
+        // 实时检查可选通道：即使客户端握手包没到（或到达较晚），只要通道协商成功就按模组客户端处理
+        boolean modded = hasClientChannel(player, GammaStatePayload.TYPE);
+        if (modded) {
+            MODDED_CLIENTS.add(id);
+        } else {
+            MODDED_CLIENTS.remove(id);
+        }
 
         if (modded) {
             boolean active = region != null;
@@ -231,7 +297,9 @@ public final class GammaManager {
                     || st.lastSentSmooth != smooth
                     || Math.abs(st.lastSentSpeed - speed) > 1.0E-5F
                     || !Objects.equals(st.lastSentZone, zoneName)))) {
-                PacketDistributor.sendToPlayer(player, new GammaStatePayload(gamma, active, smooth, speed, zoneName));
+                if (hasClientChannel(player, GammaStatePayload.TYPE)) {
+                    PacketDistributor.sendToPlayer(player, new GammaStatePayload(gamma, active, smooth, speed, zoneName));
+                }
                 st.sentOnce = true;
                 st.lastSentActive = active;
                 st.lastSentGamma = gamma;
@@ -243,7 +311,11 @@ public final class GammaManager {
                 clearFallback(player, st);
             }
         } else {
-            boolean wantFallback = region != null && GammaConfig.NIGHT_VISION_FALLBACK.get();
+            GammaRegion fallbackRegion = region;
+            if (fallbackRegion == null) {
+                fallbackRegion = bestVisibleBoostForFallback(player, data, dim);
+            }
+            boolean wantFallback = fallbackRegion != null && GammaConfig.NIGHT_VISION_FALLBACK.get();
             if (wantFallback) {
                 applyOrRefreshFallback(player, st);
             } else if (st.fallbackApplied) {
@@ -253,12 +325,10 @@ public final class GammaManager {
 
         String regionId = region != null ? region.id : null;
         if (!Objects.equals(st.lastRegionId, regionId)) {
+            GammaRegion prev = st.lastRegionId != null ? data.get(st.lastRegionId) : null;
             // 离开旧片区的触发命令
-            if (st.lastRegionId != null) {
-                GammaRegion prev = data.get(st.lastRegionId);
-                if (prev != null && !prev.leaveCommand.isEmpty()) {
-                    runZoneCommand(server, prev.leaveCommand, player);
-                }
+            if (prev != null && !prev.leaveCommand.isEmpty()) {
+                runZoneCommand(server, prev.leaveCommand, player);
             }
             // 进入新片区的触发命令
             if (region != null && !region.enterCommand.isEmpty()) {
@@ -267,23 +337,84 @@ public final class GammaManager {
             if (GammaConfig.ANNOUNCE_ZONE_ENTRY.get()) {
                 if (region != null) {
                     if (region.announce) {
-                        String text;
-                        if (!region.enterText.isEmpty()) {
-                            text = translateColorCodes(region.enterText)
-                                .replace("%player%", player.getGameProfile().getName());
-                        } else {
-                            text = "§b[伽马片区] §r进入 §e" + region.displayName()
-                                + " §7(γ=" + formatGamma(region.gamma) + ")";
-                        }
-                        sendZoneHint(player, text);
+                        sendZoneHint(player, buildEnterText(region, player), false, PromptStyle.from(region));
                     }
-                } else if (st.lastRegionId != null && st.lastRegionAnnounce) {
-                    sendZoneHint(player, "§b[伽马片区] §r离开片区，亮度已恢复");
+                } else if (st.lastRegionId != null && st.lastRegionLeaveAnnounce) {
+                    PromptStyle style = prev != null ? PromptStyle.from(prev) : PromptStyle.defaults();
+                    sendZoneHint(player, "§b[伽马片区] §r离开片区，亮度已恢复", true, style);
                 }
             }
             st.lastRegionId = regionId;
-            st.lastRegionAnnounce = region != null && region.announce;
+            st.lastRegionLeaveAnnounce = region != null && region.leaveAnnounce;
         }
+    }
+
+    /** 未装模组客户端的回退：在片区内或打开了视野外提亮的片区进入近似视野时返回该片区。 */
+    private static GammaRegion bestVisibleBoostForFallback(ServerPlayer player, GammaZoneData data, ResourceLocation dim) {
+        if (!GammaConfig.NIGHT_VISION_FALLBACK.get()) {
+            return null;
+        }
+        double range = boostRange(player.getServer());
+        GammaRegion best = null;
+        for (GammaRegion r : data.inDimension(dim)) {
+            if (!r.visibleBoost || isFilteredOut(r)) {
+                continue;
+            }
+            if (best != null && GammaZoneData.EFFECTIVE_ORDER.compare(r, best) >= 0) {
+                continue;
+            }
+            if (approxLookingAt(player, r, range)) {
+                best = r;
+            }
+        }
+        return best;
+    }
+
+    /** 视野外提亮的服务端最大下发距离：取服务端视距（至少 64 格）。 */
+    public static double boostRange(MinecraftServer server) {
+        if (server == null) {
+            return 64.0D;
+        }
+        return Math.max(64.0D, server.getPlayerList().getViewDistance() * 16.0D);
+    }
+
+    /** 服务端近似视野判断（用于未装模组客户端的夜视回退）：距离在范围内且片区角点/中心落在视锥锥角内。 */
+    public static boolean approxLookingAt(ServerPlayer player, GammaRegion r, double maxRange) {
+        if (r.distanceTo(player.position()) > maxRange) {
+            return false;
+        }
+        Vec3 eye = player.getEyePosition();
+        double x0 = r.min.getX(), y0 = r.min.getY(), z0 = r.min.getZ();
+        double x1 = r.max.getX() + 1.0D, y1 = r.max.getY() + 1.0D, z1 = r.max.getZ() + 1.0D;
+        if (eye.x >= x0 && eye.x <= x1 && eye.y >= y0 && eye.y <= y1 && eye.z >= z0 && eye.z <= z1) {
+            return true;
+        }
+        Vec3 look = player.getViewVector(1.0F);
+        double len = look.length();
+        if (len < 1.0E-5D) {
+            return false;
+        }
+        double lx = look.x / len, ly = look.y / len, lz = look.z / len;
+        double cosHalf = Math.cos(Math.toRadians(50.0D));
+        double cx = (x0 + x1) / 2.0D, cy = (y0 + y1) / 2.0D, cz = (z0 + z1) / 2.0D;
+        double[] xs = {x0, x1, cx};
+        double[] ys = {y0, y1, cy};
+        double[] zs = {z0, z1, cz};
+        for (double px : xs) {
+            for (double py : ys) {
+                for (double pz : zs) {
+                    double vx = px - eye.x, vy = py - eye.y, vz = pz - eye.z;
+                    double d = Math.sqrt(vx * vx + vy * vy + vz * vz);
+                    if (d < 1.0E-4D) {
+                        return true;
+                    }
+                    if ((vx * lx + vy * ly + vz * lz) / d >= cosHalf) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /** 把 & 颜色代码转成 §；保留其他字符。 */
@@ -326,7 +457,7 @@ public final class GammaManager {
             UUID id = sp.getUUID();
             PlayerState st = STATES.computeIfAbsent(id, k -> new PlayerState());
             List<ZoneBox> boxes = new ArrayList<>();
-            boolean want = GammaConfig.BOUNDARY_VIEW.get() && MODDED_CLIENTS.contains(id) && canManage(sp)
+            boolean want = GammaConfig.BOUNDARY_VIEW.get() && canManage(sp)
                 && isHoldingZoneTool(sp) && hasClientChannel(sp, NearbyZonesPayload.TYPE);
             if (want) {
                 ResourceLocation dim = sp.level().dimension().location();
@@ -357,6 +488,48 @@ public final class GammaManager {
                 st.lastOverlaySig = sigStr;
                 if (st.sentOnce) {
                     PacketDistributor.sendToPlayer(sp, new NearbyZonesPayload(boxes));
+                }
+            }
+        }
+    }
+
+    /** 向模组客户端同步“开启了视野外可见提亮”的附近片区列表（客户端再用镜头视锥判断是否可见）。 */
+    private static void sendBoostZones(MinecraftServer server) {
+        GammaZoneData data = GammaZoneData.get(server);
+        double maxRange = boostRange(server);
+        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
+            UUID id = sp.getUUID();
+            PlayerState st = STATES.computeIfAbsent(id, k -> new PlayerState());
+            List<BoostZone> list = new ArrayList<>();
+            boolean canReceive = hasClientChannel(sp, BoostZonesPayload.TYPE);
+            if (canReceive) {
+                ResourceLocation dim = sp.level().dimension().location();
+                List<GammaRegion> zones = data.inDimension(dim);
+                zones.sort(GammaZoneData.EFFECTIVE_ORDER);
+                for (GammaRegion r : zones) {
+                    if (list.size() >= BoostZonesPayload.MAX_ZONES) {
+                        break;
+                    }
+                    if (!r.visibleBoost || isFilteredOut(r)) {
+                        continue;
+                    }
+                    if (r.distanceTo(sp.position()) <= maxRange) {
+                        list.add(BoostZone.from(r));
+                    }
+                }
+            }
+            StringBuilder sig = new StringBuilder();
+            for (BoostZone z : list) {
+                sig.append(z.zoneId()).append('|').append(z.gamma()).append('|').append(z.smooth())
+                    .append('|').append(z.smoothSpeed()).append('|').append(z.priority()).append('|').append(z.shape())
+                    .append('|').append(z.minX()).append(',').append(z.minY()).append(',').append(z.minZ())
+                    .append(',').append(z.maxX()).append(',').append(z.maxY()).append(',').append(z.maxZ()).append(';');
+            }
+            String sigStr = sig.toString();
+            if (!sigStr.equals(st.lastBoostSig)) {
+                st.lastBoostSig = sigStr;
+                if (canReceive) {
+                    PacketDistributor.sendToPlayer(sp, new BoostZonesPayload(list));
                 }
             }
         }
@@ -409,10 +582,25 @@ public final class GammaManager {
         region.smooth = GammaConfig.DEFAULT_SMOOTH.get();
         region.smoothSpeed = GammaConfig.clampSmoothSpeed(GammaConfig.DEFAULT_SMOOTH_SPEED_VALUE.get());
         region.announce = true;
+        region.leaveAnnounce = true;
+        region.visibleBoost = false;
+        region.noSpawn = false;
         region.shape = GammaRegion.Shape.BOX;
         region.enterText = "";
         region.enterCommand = "";
         region.leaveCommand = "";
+        region.enterFont = "";
+        region.enterAnchor = GammaRegion.PromptAnchor.TOP_CENTER.ordinal();
+        region.enterOffsetX = 0;
+        region.enterOffsetY = GammaRegion.DEFAULT_ENTER_OFFSET_Y;
+        region.enterScale = GammaRegion.DEFAULT_ENTER_SCALE;
+        region.enterShadow = true;
+        region.enterBold = false;
+        region.enterItalic = false;
+        region.enterBackground = true;
+        region.enterFadeIn = GammaRegion.DEFAULT_ENTER_FADE_IN;
+        region.enterStay = GammaRegion.DEFAULT_ENTER_STAY;
+        region.enterFadeOut = GammaRegion.DEFAULT_ENTER_FADE_OUT;
         if (GammaConfig.DEFAULT_FULL_HEIGHT.get()) {
             region.setFullHeight(true, level.getMinBuildHeight(), level.getMaxBuildHeight() - 1);
         }
@@ -480,6 +668,111 @@ public final class GammaManager {
                 boolean v = value >= 0.5D;
                 if (region.announce != v) {
                     region.announce = v;
+                    changed = true;
+                }
+            }
+            case "leave_announce" -> {
+                boolean v = value >= 0.5D;
+                if (region.leaveAnnounce != v) {
+                    region.leaveAnnounce = v;
+                    changed = true;
+                }
+            }
+            case "visible_boost" -> {
+                boolean v = value >= 0.5D;
+                if (region.visibleBoost != v) {
+                    region.visibleBoost = v;
+                    changed = true;
+                }
+            }
+            case "no_spawn" -> {
+                boolean v = value >= 0.5D;
+                if (region.noSpawn != v) {
+                    region.noSpawn = v;
+                    changed = true;
+                }
+            }
+            case "enter_font" -> {
+                String v = GammaRegion.normalizeFontId(text);
+                if (!region.enterFont.equals(v)) {
+                    region.enterFont = v;
+                    changed = true;
+                }
+            }
+            case "enter_anchor" -> {
+                int v = GammaRegion.PromptAnchor.clampOrdinal((int) Math.round(value));
+                if (region.enterAnchor != v) {
+                    region.enterAnchor = v;
+                    changed = true;
+                }
+            }
+            case "enter_offset_x" -> {
+                int v = GammaRegion.clampEnterOffset((int) Math.round(value));
+                if (region.enterOffsetX != v) {
+                    region.enterOffsetX = v;
+                    changed = true;
+                }
+            }
+            case "enter_offset_y" -> {
+                int v = GammaRegion.clampEnterOffset((int) Math.round(value));
+                if (region.enterOffsetY != v) {
+                    region.enterOffsetY = v;
+                    changed = true;
+                }
+            }
+            case "enter_scale" -> {
+                float v = GammaRegion.clampEnterScale((float) value);
+                if (Math.abs(region.enterScale - v) > 1.0E-4F) {
+                    region.enterScale = v;
+                    changed = true;
+                }
+            }
+            case "enter_shadow" -> {
+                boolean v = value >= 0.5D;
+                if (region.enterShadow != v) {
+                    region.enterShadow = v;
+                    changed = true;
+                }
+            }
+            case "enter_bold" -> {
+                boolean v = value >= 0.5D;
+                if (region.enterBold != v) {
+                    region.enterBold = v;
+                    changed = true;
+                }
+            }
+            case "enter_italic" -> {
+                boolean v = value >= 0.5D;
+                if (region.enterItalic != v) {
+                    region.enterItalic = v;
+                    changed = true;
+                }
+            }
+            case "enter_background" -> {
+                boolean v = value >= 0.5D;
+                if (region.enterBackground != v) {
+                    region.enterBackground = v;
+                    changed = true;
+                }
+            }
+            case "enter_fade_in" -> {
+                float v = GammaRegion.clampEnterFade((float) value);
+                if (Math.abs(region.enterFadeIn - v) > 1.0E-4F) {
+                    region.enterFadeIn = v;
+                    changed = true;
+                }
+            }
+            case "enter_stay" -> {
+                float v = GammaRegion.clampEnterStay((float) value);
+                if (Math.abs(region.enterStay - v) > 1.0E-4F) {
+                    region.enterStay = v;
+                    changed = true;
+                }
+            }
+            case "enter_fade_out" -> {
+                float v = GammaRegion.clampEnterFade((float) value);
+                if (Math.abs(region.enterFadeOut - v) > 1.0E-4F) {
+                    region.enterFadeOut = v;
                     changed = true;
                 }
             }

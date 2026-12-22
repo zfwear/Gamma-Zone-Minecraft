@@ -1,7 +1,11 @@
 package com.gammazone.client;
 
+import java.util.Collections;
+import java.util.List;
+
 import com.gammazone.GammaClientConfig;
 import com.gammazone.GammaManager;
+import com.gammazone.GammaNetwork.BoostZone;
 import com.gammazone.client.mixin.OptionInstanceAccessor;
 
 import net.minecraft.client.Minecraft;
@@ -12,17 +16,20 @@ import net.minecraft.network.chat.Component;
  * 客户端伽马覆盖状态（仅客户端加载）。
  *
  * <p>不修改 options.txt 与玩家的亮度滑块，只在渲染线程读取 gamma 时返回本覆盖值。
- * 正常模式下按服务端下发的"是否平滑过渡 + 过渡速率"逐 tick 逼近目标值；
- * 打开"个人伽马固定"后忽略片区亮度，直接把输出锁定为 personalGamma，
- * 关闭后从当前值出发按片区状态平滑过渡回去。</p>
+ * 优先使用所在片区的伽马；不在片区内时，如果开启了“视野外可见提亮”的片区出现在镜头视锥内，
+ * 也会临时应用该片区的伽马；都没有则回到玩家自己的原版亮度。过渡按片区平滑设置逐 tick 逼近。</p>
  */
 public final class ClientGammaState {
-    // 服务端同步过来的原始状态（个人固定开启期间也会缓存，关闭固定后立刻接管）
+    // 服务端同步过来的“所在片区”状态（个人固定开启期间也会缓存，关闭固定后立刻接管）
     private static boolean serverActive;
     private static float serverGamma;
     private static boolean serverSmooth;
     private static float serverSpeed = 2.0F;
     private static String serverZoneName = "";
+    /** 是否已收到过服务端任意一次状态/提示，用于停止握手重试。 */
+    private static boolean serverAck;
+    /** 开启了视野外可见提亮的附近片区（服务端每 0.5 秒同步一次变化）。 */
+    private static volatile List<BoostZone> boostZones = Collections.emptyList();
 
     /** 是否正在覆盖原版 gamma（含平滑过渡过程中）。 */
     private static boolean overrideActive;
@@ -35,10 +42,12 @@ public final class ClientGammaState {
     /** 最近一次片区下发的平滑过渡设置（离开片区回落到原版时沿用）。 */
     private static boolean smoothTransition = false;
     private static float smoothSpeed = 2.0F;
-    /** 当前显示的片区名（HUD 用；个人固定时为“个人固定”）。 */
+    /** 当前显示的片区名（HUD 用；个人固定时为“个人固定”，视野提亮时带“（视野内）”）。 */
     private static String zoneName = "";
     /** 当前是否处于个人伽马固定状态。 */
     private static boolean personalApplied = false;
+    /** 当前目标是否来自视野外可见提亮。 */
+    private static boolean boostApplied = false;
 
     /**
      * 专用于覆盖的 OptionInstance。构造时借用 UnitDouble 仅满足构造参数；
@@ -70,14 +79,10 @@ public final class ClientGammaState {
         return Math.max(0.0D, value);
     }
 
-    /**
-     * 服务端状态同步：active=true 表示处于片区内，gamma 为目标伽马，zoneName 为片区显示名；
-     * active=false 表示已离开所有片区，需要回到玩家自己的设置。
-     */
+    /** 服务端状态同步：active=true 表示处于片区内，gamma 为目标伽马，zoneName 为片区显示名。 */
     public static void apply(float newTarget, boolean active, boolean smooth, float speed, String newZoneName) {
+        serverAck = true;
         if (GammaClientConfig.DISABLE_MOD.get()) {
-            // 玩家在模组配置里禁用了整个模组：直接忽略服务端同步并恢复原版亮度
-            reset();
             return;
         }
         serverActive = active;
@@ -85,42 +90,25 @@ public final class ClientGammaState {
         serverSmooth = smooth;
         serverSpeed = (Float.isFinite(speed) && speed > 0.0F) ? speed : 2.0F;
         serverZoneName = newZoneName == null ? "" : newZoneName;
-        if (GammaClientConfig.PERSONAL_GAMMA_ENABLED.get()) {
-            // 个人伽马固定期间不应用片区亮度，状态只缓存；关闭固定后由 tick() 接管
-            return;
-        }
-        applyServerState();
     }
 
-    /** 把缓存的服务端状态应用到当前输出状态。 */
-    private static void applyServerState() {
-        if (serverActive) {
-            if (!overrideActive) {
-                // 首次进入覆盖：从玩家当前实际使用的亮度起步，避免第一次进入时跳变
-                currentGamma = (float) ownGamma();
-                overrideActive = true;
-            }
-            zoneName = serverZoneName;
-            targetGamma = serverGamma;
-            targetIsOwn = false;
-            smoothTransition = serverSmooth;
-            smoothSpeed = serverSpeed;
-            if (!smoothTransition) {
-                currentGamma = targetGamma;
-            }
-            writeOverride(currentGamma);
-        } else {
-            if (!overrideActive) {
-                return;
-            }
-            targetIsOwn = true;
-            targetGamma = (float) ownGamma();
-            if (!smoothTransition || Math.abs(currentGamma - targetGamma) < 1.0E-5F) {
-                reset();
-            } else {
-                writeOverride(currentGamma);
+    public static void setBoostZones(List<BoostZone> zones) {
+        serverAck = true;
+        boostZones = (zones == null || zones.isEmpty()) ? Collections.emptyList() : List.copyOf(zones);
+    }
+
+    public static boolean isServerAcked() {
+        return serverAck;
+    }
+
+    /** 当前镜头视锥内可见、开启了视野外提亮的片区（服务端已按生效优先级排序）。 */
+    private static BoostZone pickVisibleBoost() {
+        for (BoostZone z : boostZones) {
+            if (ClientVisibleZones.isZoneVisible(z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ())) {
+                return z;
             }
         }
+        return null;
     }
 
     /** 客户端每 tick 调用一次（20 次/秒）。 */
@@ -140,29 +128,81 @@ public final class ClientGammaState {
             smoothTransition = false;
             zoneName = "个人固定";
             personalApplied = true;
+            boostApplied = false;
             writeOverride(g);
             return;
         }
         if (personalApplied) {
-            // 刚从个人固定切回：以当前固定值为起点，过渡到服务端缓存的片区状态
+            // 刚从个人固定切回：以当前固定值为起点，过渡到片区/视野提亮/原版状态
             personalApplied = false;
+            overrideActive = true;
             if (serverActive) {
-                targetGamma = serverGamma;
-                targetIsOwn = false;
                 smoothTransition = serverSmooth;
                 smoothSpeed = serverSpeed;
-                zoneName = serverZoneName;
-                if (!smoothTransition) {
-                    currentGamma = targetGamma;
-                }
             } else {
-                targetGamma = (float) ownGamma();
-                targetIsOwn = true;
                 smoothTransition = true;
                 smoothSpeed = Math.max(smoothSpeed, 2.0F);
             }
             writeOverride(currentGamma);
         }
+
+        // 计算期望状态：所在片区 > 视野内开启提亮的片区 > 玩家自己的原版亮度
+        boolean wantActive = false;
+        float wantGamma = 0.0F;
+        boolean wantSmooth = false;
+        float wantSpeed = 2.0F;
+        String wantName = "";
+        boolean fromBoost = false;
+
+        if (serverActive) {
+            wantActive = true;
+            wantGamma = Math.max(0.0F, serverGamma);
+            wantSmooth = serverSmooth;
+            wantSpeed = serverSpeed;
+            wantName = serverZoneName;
+        } else {
+            BoostZone b = pickVisibleBoost();
+            if (b != null) {
+                wantActive = true;
+                wantGamma = Math.max(0.0F, b.gamma());
+                wantSmooth = b.smooth();
+                wantSpeed = (Float.isFinite(b.smoothSpeed()) && b.smoothSpeed() > 0.0F) ? b.smoothSpeed() : 2.0F;
+                wantName = b.displayName() + "（视野内）";
+                fromBoost = true;
+            }
+        }
+
+        if (wantActive) {
+            if (!overrideActive) {
+                // 首次进入覆盖：从玩家当前实际使用的亮度起步，避免第一次进入时跳变
+                currentGamma = (float) ownGamma();
+                overrideActive = true;
+            }
+            targetIsOwn = false;
+            targetGamma = wantGamma;
+            smoothTransition = wantSmooth;
+            smoothSpeed = wantSpeed;
+            zoneName = wantName;
+            boostApplied = fromBoost;
+            if (!smoothTransition) {
+                currentGamma = targetGamma;
+            }
+            writeOverride(currentGamma);
+        } else {
+            boostApplied = false;
+            if (!overrideActive) {
+                targetIsOwn = true;
+                return;
+            }
+            targetIsOwn = true;
+            targetGamma = (float) ownGamma();
+            if (!smoothTransition || Math.abs(currentGamma - targetGamma) < 1.0E-5F) {
+                reset();
+                return;
+            }
+            writeOverride(currentGamma);
+        }
+
         if (!overrideActive) {
             return;
         }
@@ -188,6 +228,7 @@ public final class ClientGammaState {
         writeOverride(currentGamma);
     }
 
+    /** 停止覆盖并回到原版亮度（保留服务端同步缓存与提亮列表，用于平滑恢复后再次进入）。 */
     public static void reset() {
         overrideActive = false;
         targetIsOwn = true;
@@ -195,13 +236,21 @@ public final class ClientGammaState {
         currentGamma = 1.0F;
         targetGamma = 1.0F;
         zoneName = "";
+        personalApplied = false;
+        boostApplied = false;
+        writeOverride(1.0D);
+    }
+
+    /** 断线/重连时彻底清空（包括服务端同步缓存、握手状态与提亮列表）。 */
+    public static void fullReset() {
+        reset();
         serverActive = false;
         serverGamma = 0.0F;
         serverSmooth = false;
         serverSpeed = 2.0F;
         serverZoneName = "";
-        personalApplied = false;
-        writeOverride(1.0D);
+        serverAck = false;
+        boostZones = Collections.emptyList();
     }
 
     private static void writeOverride(double value) {
@@ -222,6 +271,26 @@ public final class ClientGammaState {
 
     public static boolean isPersonalLocked() {
         return personalApplied;
+    }
+
+    public static boolean isServerActive() {
+        return serverActive;
+    }
+
+    public static boolean isBoostActive() {
+        return boostApplied;
+    }
+
+    public static int getBoostZoneCount() {
+        return boostZones.size();
+    }
+
+    public static float getServerGamma() {
+        return serverGamma;
+    }
+
+    public static String getServerZoneName() {
+        return serverZoneName;
     }
 
     public static String getZoneName() {

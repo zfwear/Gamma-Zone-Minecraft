@@ -238,14 +238,18 @@ public final class SelfTest {
             "GammaStatePayload round-trip (inactive)");
         buf.clear();
 
+        GammaNetwork.PromptStyle testStyle = new GammaNetwork.PromptStyle(
+            "server_pack:my_font", 4, 12, -20, 0.75F, false, true, true, false, 0.1F, 4.0F, 0.8F);
         GammaNetwork.OpenZoneSettingsPayload op = new GammaNetwork.OpenZoneSettingsPayload(
-            "z9", "大厅", 6.25F, false, 7.5F, true, false, 1, "欢迎 %player%",
+            "z9", "大厅", 6.25F, false, 7.5F, true, false, false, true, true, 1, "欢迎 %player%", testStyle,
             -64, -64, -128, 100, 319, 200);
         GammaNetwork.OpenZoneSettingsPayload.STREAM_CODEC.encode(buf, op);
         GammaNetwork.OpenZoneSettingsPayload op2 = GammaNetwork.OpenZoneSettingsPayload.STREAM_CODEC.decode(buf);
-        check(op2.equals(op), "OpenZoneSettingsPayload round-trip (incl. shape + enterText + negative coords + Chinese)");
+        check(op2.equals(op), "OpenZoneSettingsPayload round-trip (incl. flags + shape + enterText + style + negative coords + Chinese)");
         check(op2.displayName().equals("大厅") && op2.minY() == -64 && op2.maxY() == 319 && op2.maxZ() == 200
-            && op2.shape() == 1 && op2.enterText().equals("欢迎 %player%"),
+            && op2.shape() == 1 && op2.enterText().equals("欢迎 %player%")
+            && !op2.announce() && !op2.leaveAnnounce() && op2.visibleBoost() && op2.noSpawn()
+            && op2.style().equals(testStyle),
             "OpenZoneSettingsPayload fields intact");
         buf.clear();
 
@@ -393,10 +397,135 @@ public final class SelfTest {
         check(!GammaManager.fitLimit(10, 10, 17, 16, 16, 16), "fitLimit rejects Z over limit");
         check(!GammaManager.fitLimit(1, 1, 1, 0, 16, 16) && !GammaManager.fitLimit(1, 1, 1, 16, 0, 16)
             && !GammaManager.fitLimit(1, 1, 1, 16, 16, 0), "fitLimit disabled when any axis limit is 0");
-        GammaNetwork.ZoneHintPayload zh = new GammaNetwork.ZoneHintPayload("§b[伽马片区] §r进入 §e大厅 §7(γ=4)");
+        GammaNetwork.ZoneHintPayload zh = new GammaNetwork.ZoneHintPayload(
+            "§b[伽马片区] §r进入 §e大厅 §7(γ=4)", false, testStyle);
         buf.clear();
         GammaNetwork.ZoneHintPayload.STREAM_CODEC.encode(buf, zh);
-        check(GammaNetwork.ZoneHintPayload.STREAM_CODEC.decode(buf).equals(zh), "ZoneHintPayload round-trip");
+        check(GammaNetwork.ZoneHintPayload.STREAM_CODEC.decode(buf).equals(zh), "ZoneHintPayload round-trip (style + enter)");
+        GammaNetwork.ZoneHintPayload zhLeave = new GammaNetwork.ZoneHintPayload(
+            "§b[伽马片区] §r离开片区，亮度已恢复", true, GammaNetwork.PromptStyle.defaults());
+        buf.clear();
+        GammaNetwork.ZoneHintPayload.STREAM_CODEC.encode(buf, zhLeave);
+        check(GammaNetwork.ZoneHintPayload.STREAM_CODEC.decode(buf).equals(zhLeave), "ZoneHintPayload round-trip (leave + default style)");
+        buf.clear();
+
+        // ===== 第六阶段：1.0.1 新功能 =====
+        // PromptStyle 默认值与清洗
+        GammaNetwork.PromptStyle defStyle = GammaNetwork.PromptStyle.defaults();
+        check(defStyle.font().isEmpty() && defStyle.anchor() == GammaRegion.PromptAnchor.TOP_CENTER.ordinal()
+            && defStyle.offsetX() == 0 && defStyle.offsetY() == 30 && defStyle.scale() == 1.5F
+            && defStyle.shadow() && !defStyle.bold() && !defStyle.italic() && defStyle.background()
+            && defStyle.fadeIn() == 0.25F && defStyle.stay() == 2.5F && defStyle.fadeOut() == 0.5F,
+            "PromptStyle defaults");
+        GammaNetwork.PromptStyle dirty = new GammaNetwork.PromptStyle(
+            "Bad Font!", 99, 9999, -9999, 99.0F, false, true, true, false, 9.0F, 0.0F, -3.0F).sanitized();
+        check(dirty.font().isEmpty() && dirty.anchor() == 1 && dirty.offsetX() == 600 && dirty.offsetY() == -600
+            && dirty.scale() == 4.0F && dirty.fadeIn() == 3.0F && dirty.stay() == 0.5F && dirty.fadeOut() == 0.0F,
+            "PromptStyle sanitized clamps out-of-range fields");
+
+        // 字体 ID 规范化与样式钳制
+        check(GammaRegion.normalizeFontId(" Server_Pack:My_Font ").equals("server_pack:my_font"),
+            "normalizeFontId lowercases and trims valid id");
+        check(GammaRegion.normalizeFontId("").isEmpty() && GammaRegion.normalizeFontId(null).isEmpty(),
+            "normalizeFontId empty");
+        check(GammaRegion.normalizeFontId("bad id").isEmpty() && GammaRegion.normalizeFontId("nocolon").isEmpty()
+            && GammaRegion.normalizeFontId("a:b:c").isEmpty() && GammaRegion.normalizeFontId(":x").isEmpty(),
+            "normalizeFontId rejects malformed ids");
+        check(GammaRegion.clampEnterScale(10.0F) == 4.0F && GammaRegion.clampEnterScale(0.1F) == 0.5F
+            && GammaRegion.clampEnterFade(9.0F) == 3.0F && GammaRegion.clampEnterStay(0.1F) == 0.5F
+            && GammaRegion.clampEnterOffset(9999) == 600 && GammaRegion.clampEnterOffset(-9999) == -600,
+            "enter style clamp helpers");
+        check(GammaRegion.PromptAnchor.clampOrdinal(-1) == 1 && GammaRegion.PromptAnchor.clampOrdinal(99) == 1
+            && GammaRegion.PromptAnchor.byOrdinal(8).label.equals("右下"),
+            "PromptAnchor clamp and labels");
+
+        // 新字段 NBT 往返 + 旧存档默认值
+        GammaRegion nr = new GammaRegion("znnew", "新片区", overworld, new BlockPos(0, 60, 0), new BlockPos(4, 70, 4), 3.0F, 0, 500);
+        nr.leaveAnnounce = false;
+        nr.visibleBoost = true;
+        nr.noSpawn = true;
+        nr.enterFont = "server_pack:my_font";
+        nr.enterAnchor = 8;
+        nr.enterOffsetX = -12;
+        nr.enterOffsetY = 55;
+        nr.enterScale = 2.25F;
+        nr.enterShadow = false;
+        nr.enterBold = true;
+        nr.enterItalic = true;
+        nr.enterBackground = false;
+        nr.enterFadeIn = 0.4F;
+        nr.enterStay = 3.5F;
+        nr.enterFadeOut = 1.2F;
+        GammaRegion nrLoaded = GammaRegion.load(nr.save());
+        check(nrLoaded != null && !nrLoaded.leaveAnnounce && nrLoaded.visibleBoost && nrLoaded.noSpawn
+            && nrLoaded.enterFont.equals("server_pack:my_font") && nrLoaded.enterAnchor == 8
+            && nrLoaded.enterOffsetX == -12 && nrLoaded.enterOffsetY == 55 && nrLoaded.enterScale == 2.25F
+            && !nrLoaded.enterShadow && nrLoaded.enterBold && nrLoaded.enterItalic && !nrLoaded.enterBackground
+            && nrLoaded.enterFadeIn == 0.4F && nrLoaded.enterStay == 3.5F && nrLoaded.enterFadeOut == 1.2F,
+            "new GammaRegion fields NBT round-trip");
+        CompoundTag stripped = nr.save();
+        for (String k : new String[]{"leaveAnnounce", "visibleBoost", "noSpawn", "enterFont", "enterAnchor",
+            "enterOffsetX", "enterOffsetY", "enterScale", "enterShadow", "enterBold", "enterItalic",
+            "enterBackground", "enterFadeIn", "enterStay", "enterFadeOut"}) {
+            stripped.remove(k);
+        }
+        GammaRegion oldLoaded = GammaRegion.load(stripped);
+        check(oldLoaded != null && oldLoaded.leaveAnnounce && !oldLoaded.visibleBoost && !oldLoaded.noSpawn
+            && oldLoaded.enterFont.isEmpty() && oldLoaded.enterAnchor == 1 && oldLoaded.enterOffsetX == 0
+            && oldLoaded.enterOffsetY == 30 && oldLoaded.enterScale == 1.5F && oldLoaded.enterShadow
+            && !oldLoaded.enterBold && !oldLoaded.enterItalic && oldLoaded.enterBackground
+            && oldLoaded.enterFadeIn == 0.25F && oldLoaded.enterStay == 2.5F && oldLoaded.enterFadeOut == 0.5F,
+            "legacy NBT defaults for 1.0.1 fields");
+
+        // copySettingsTo 复制新字段
+        GammaRegion cpSrc = new GammaRegion("zcps", "源", overworld, new BlockPos(0, 0, 0), new BlockPos(2, 2, 2), 2.0F, 0, 1);
+        cpSrc.leaveAnnounce = false;
+        cpSrc.visibleBoost = true;
+        cpSrc.noSpawn = true;
+        cpSrc.enterFont = "abc:def";
+        cpSrc.enterAnchor = 6;
+        cpSrc.enterOffsetX = 5;
+        cpSrc.enterOffsetY = 7;
+        cpSrc.enterScale = 2.0F;
+        cpSrc.enterShadow = false;
+        cpSrc.enterBold = true;
+        cpSrc.enterItalic = true;
+        cpSrc.enterBackground = false;
+        cpSrc.enterFadeIn = 1.0F;
+        cpSrc.enterStay = 4.0F;
+        cpSrc.enterFadeOut = 1.5F;
+        GammaRegion cpDst = new GammaRegion("zcpd", "目标", overworld, new BlockPos(0, 0, 0), new BlockPos(2, 2, 2), 1.0F, 0, 2);
+        cpSrc.copySettingsTo(cpDst);
+        check(!cpDst.leaveAnnounce && cpDst.visibleBoost && cpDst.noSpawn && cpDst.enterFont.equals("abc:def")
+            && cpDst.enterAnchor == 6 && cpDst.enterOffsetX == 5 && cpDst.enterOffsetY == 7 && cpDst.enterScale == 2.0F
+            && !cpDst.enterShadow && cpDst.enterBold && cpDst.enterItalic && !cpDst.enterBackground
+            && cpDst.enterFadeIn == 1.0F && cpDst.enterStay == 4.0F && cpDst.enterFadeOut == 1.5F,
+            "copySettingsTo copies 1.0.1 fields");
+
+        // 防刷怪判定：生效片区（优先级最高的未过滤片区）的 noSpawn 决定
+        GammaZoneData nsData = new GammaZoneData();
+        GammaRegion nsLow = nsData.add(overworld, new BlockPos(0, 60, 0), new BlockPos(20, 80, 20), 2.0F, 0, "低优先级");
+        GammaRegion nsHigh = nsData.add(overworld, new BlockPos(5, 60, 5), new BlockPos(10, 80, 10), 1.0F, 5, "高优先级");
+        nsLow.noSpawn = true;
+        check(GammaManager.isNoSpawnAt(nsData, overworld, 2.5D, 70.5D, 2.5D, 0), "noSpawn true inside low zone only");
+        check(!GammaManager.isNoSpawnAt(nsData, overworld, 7.5D, 70.5D, 7.5D, 0),
+            "higher priority zone without noSpawn overrides noSpawn");
+        check(GammaManager.effectiveAt(nsData, overworld, 7.5D, 70.5D, 7.5D, 0) == nsHigh,
+            "effectiveAt(double) picks highest priority region");
+        check(!GammaManager.isNoSpawnAt(nsData, nether, 2.5D, 70.5D, 2.5D, 0), "noSpawn respects dimension");
+        nsHigh.noSpawn = true;
+        check(GammaManager.isNoSpawnAt(nsData, overworld, 7.5D, 70.5D, 7.5D, 0), "noSpawn enabled on high zone blocks spawn");
+        check(!GammaManager.isNoSpawnAt(nsData, overworld, 50.5D, 70.5D, 50.5D, 0), "noSpawn false outside all zones");
+
+        // BoostZonesPayload 往返
+        GammaNetwork.BoostZonesPayload bzp = new GammaNetwork.BoostZonesPayload(java.util.List.of(
+            new GammaNetwork.BoostZone("z1", "大厅 (z1)", 4.5F, true, 3.0F, 2, 1, -1, -64, -1, 10, 319, 10),
+            new GammaNetwork.BoostZone("z2", "塔", 2.0F, false, 2.0F, 0, 2, 0, 60, 0, 5, 70, 5)));
+        buf.clear();
+        GammaNetwork.BoostZonesPayload.STREAM_CODEC.encode(buf, bzp);
+        check(GammaNetwork.BoostZonesPayload.STREAM_CODEC.decode(buf).equals(bzp),
+            "BoostZonesPayload round-trip (2 zones, negative coords + shapes + smooth)");
+        buf.clear();
 
         System.out.println();
         System.out.println("ALL PASSED: " + passed + " checks");

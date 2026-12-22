@@ -1,52 +1,121 @@
 package com.gammazone.client;
 
+import com.gammazone.GammaClientConfig;
+import com.gammazone.GammaManager;
 import com.gammazone.GammaNetwork;
 import com.gammazone.GammaZoneMod;
+import com.mojang.brigadier.CommandDispatcher;
 
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientPacketListener;
+import net.minecraft.client.renderer.culling.Frustum;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
+import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.extensions.ICommonPacketListener;
 import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
- * 客户端事件（仅在物理客户端加载）：进服握手、每 tick 推进平滑过渡、渲染片区边界线框、退服时清除状态。
+ * 客户端事件（仅在物理客户端加载）：进服握手（带重试）、每 tick 推进亮度过渡、
+ * 捕获镜头视锥、渲染片区边界线框、退服时清除状态、客户端诊断命令。
  */
 @EventBusSubscriber(modid = GammaZoneMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
 public final class ClientEvents {
+    private static final int HELLO_RETRY_TICKS = 20;
+    private static int helloTimer = 0;
+    private static boolean helloInFlight = false;
+
     private ClientEvents() {
+    }
+
+    private static boolean sendHello(ClientPacketListener listener) {
+        if (listener == null) {
+            return false;
+        }
+        if (listener instanceof ICommonPacketListener ext
+            && ext.hasChannel(GammaNetwork.ClientHelloPayload.TYPE)) {
+            PacketDistributor.sendToServer(new GammaNetwork.ClientHelloPayload());
+            return true;
+        }
+        return false;
+    }
+
+    /** 供配置界面在重新启用模组时立即重新握手（让服务端重新下发当前状态）。 */
+    public static void resendHello() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null && mc.player != null && mc.getConnection() != null) {
+            sendHello(mc.getConnection());
+        }
     }
 
     @SubscribeEvent
     public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
-        ClientPacketListener listener = event.getPlayer().connection;
-        if (listener == null) {
-            return;
-        }
-        // 只有服务端也协商了本模组的可选通道时才握手；连接未安装本模组的服务器时保持静默，避免发送非法负载
-        if (listener instanceof ICommonPacketListener ext
-            && ext.hasChannel(GammaNetwork.ClientHelloPayload.TYPE)) {
-            PacketDistributor.sendToServer(new GammaNetwork.ClientHelloPayload());
-        }
+        ClientGammaState.fullReset();
+        helloTimer = 0;
+        helloInFlight = sendHello(event.getPlayer().connection);
     }
 
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
         ClientGammaState.tick();
+        Minecraft mc = Minecraft.getInstance();
+        // 直到收到服务端任意一次状态同步前，每秒重试一次握手（修复进服握手丢失导致只收到提示没有亮度）
+        if (mc != null && mc.player != null && mc.getConnection() != null && !ClientGammaState.isServerAcked()) {
+            if (++helloTimer >= HELLO_RETRY_TICKS) {
+                helloTimer = 0;
+                helloInFlight = sendHello(mc.getConnection());
+            }
+        }
     }
 
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
+        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+            Camera camera = event.getCamera();
+            Vec3 cam = camera.getPosition();
+            Frustum frustum = new Frustum(event.getProjectionMatrix(), event.getModelViewMatrix());
+            frustum.prepare(cam.x, cam.y, cam.z);
+            ClientVisibleZones.update(frustum, cam);
+        }
         ClientZoneOverlay.render(event);
     }
 
     @SubscribeEvent
     public static void onLoggingOut(ClientPlayerNetworkEvent.LoggingOut event) {
-        ClientGammaState.reset();
+        ClientGammaState.fullReset();
         ClientZoneOverlay.clear();
+        ClientVisibleZones.clear();
+        ClientZoneMessages.clear();
+        helloInFlight = false;
+    }
+
+    /** 客户端诊断命令：/gammazoneclient，所有玩家可用，显示本机亮度覆盖与提示开关状态。 */
+    @SubscribeEvent
+    public static void onRegisterClientCommands(RegisterClientCommandsEvent event) {
+        CommandDispatcher<CommandSourceStack> dispatcher = event.getDispatcher();
+        dispatcher.register(Commands.literal("gammazoneclient").executes(ctx -> {
+            CommandSourceStack src = ctx.getSource();
+            String msg = "§b[伽马片区客户端] §r服务端同步=" + (ClientGammaState.isServerAcked() ? "已收到" : "未收到")
+                + " §7| §r所在片区=" + (ClientGammaState.isServerActive() ? "是" : "否")
+                + " §7| §r目标伽马=" + GammaManager.formatGamma(ClientGammaState.getTargetGamma())
+                + " 当前=" + GammaManager.formatGamma(ClientGammaState.getGamma())
+                + " §7| §r覆盖生效=" + (ClientGammaState.isActive() ? "是" : "否")
+                + " §7| §r视野提亮片区数=" + ClientGammaState.getBoostZoneCount()
+                + " §7| §r个人固定=" + (ClientGammaState.isPersonalLocked() ? "是" : "否")
+                + " §7| §r禁用模组=" + (GammaClientConfig.DISABLE_MOD.get() ? "是" : "否")
+                + " §7| §r进入/离开提示=" + (GammaClientConfig.SHOW_ENTRY_MESSAGES.get() ? "开" : "关") + "/"
+                + (GammaClientConfig.SHOW_LEAVE_MESSAGES.get() ? "开" : "关");
+            src.sendSuccess(() -> Component.literal(msg), false);
+            return 1;
+        }));
     }
 }

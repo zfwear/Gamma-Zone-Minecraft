@@ -11,7 +11,7 @@ $mcJar = '.minecraft\libraries\net\minecraft\client\1.21.1-20240808.144430\clien
 $neoJar = '.minecraft\libraries\net\neoforged\neoforge\21.1.248\neoforge-21.1.248-universal.jar'
 # Put Guava 32 first: .minecraft\libraries also contains an older Guava (20.0) that breaks RegistryAccess init
 $guavaJar = '.minecraft\libraries\com\google\guava\guava\32.1.2-jre\guava-32.1.2-jre.jar'
-$jarList = @($guavaJar, $mcJar, $neoJar, "$projName\dist\gammazone-1.0.0.jar")
+$jarList = @($guavaJar, $mcJar, $neoJar, "$projName\dist\gammazone-1.0.1.jar")
 Get-ChildItem (Join-Path $root '.minecraft\libraries') -Recurse -Filter '*.jar' | ForEach-Object {
     $rel = $_.FullName.Substring($root.Length + 1)
     if ($jarList -notcontains $rel) { $jarList += $rel }

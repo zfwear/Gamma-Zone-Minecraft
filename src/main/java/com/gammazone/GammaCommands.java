@@ -46,6 +46,7 @@ public final class GammaCommands {
             .requires(src -> src.hasPermission(GammaConfig.REQUIRED_PERMISSION_LEVEL.get()))
             .then(Commands.literal("list").executes(GammaCommands::list))
             .then(Commands.literal("here").executes(GammaCommands::here))
+            .then(Commands.literal("debug").executes(GammaCommands::debug))
             .then(Commands.literal("info")
                 .then(Commands.argument("id", StringArgumentType.word()).suggests(SUGGEST_IDS)
                     .executes(GammaCommands::info)))
@@ -83,6 +84,51 @@ public final class GammaCommands {
                     .then(Commands.literal("announce")
                         .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "announce", true)))
                         .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "announce", false))))
+                    .then(Commands.literal("leaveannounce")
+                        .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "leaveannounce", true)))
+                        .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "leaveannounce", false))))
+                    .then(Commands.literal("visibleboost")
+                        .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "visibleboost", true)))
+                        .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "visibleboost", false))))
+                    .then(Commands.literal("nospawn")
+                        .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "nospawn", true)))
+                        .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "nospawn", false))))
+                    .then(Commands.literal("enterfont")
+                        .then(Commands.argument("font", StringArgumentType.word())
+                            .executes(GammaCommands::setEnterFont)))
+                    .then(Commands.literal("enterpos")
+                        .then(Commands.argument("pos", StringArgumentType.word())
+                            .suggests((ctx, b) -> {
+                                for (String s : new String[]{"tl", "tc", "tr", "ml", "center", "mr", "bl", "bc", "br"}) {
+                                    b.suggest(s);
+                                }
+                                return b.buildFuture();
+                            })
+                            .executes(GammaCommands::setEnterPos)))
+                    .then(Commands.literal("enterscale")
+                        .then(Commands.argument("value", FloatArgumentType.floatArg(GammaRegion.ENTER_SCALE_MIN, GammaRegion.ENTER_SCALE_MAX))
+                            .executes(GammaCommands::setEnterScale)))
+                    .then(Commands.literal("enteroffset")
+                        .then(Commands.argument("x", IntegerArgumentType.integer(-GammaRegion.ENTER_OFFSET_LIMIT, GammaRegion.ENTER_OFFSET_LIMIT))
+                            .then(Commands.argument("y", IntegerArgumentType.integer(-GammaRegion.ENTER_OFFSET_LIMIT, GammaRegion.ENTER_OFFSET_LIMIT))
+                                .executes(GammaCommands::setEnterOffset))))
+                    .then(Commands.literal("enterfade")
+                        .then(Commands.argument("fadeIn", FloatArgumentType.floatArg(0.0F, GammaRegion.ENTER_FADE_MAX))
+                            .then(Commands.argument("stay", FloatArgumentType.floatArg(GammaRegion.ENTER_STAY_MIN, GammaRegion.ENTER_STAY_MAX))
+                                .then(Commands.argument("fadeOut", FloatArgumentType.floatArg(0.0F, GammaRegion.ENTER_FADE_MAX))
+                                    .executes(GammaCommands::setEnterFade)))))
+                    .then(Commands.literal("entersh")
+                        .then(Commands.literal("开").executes(ctx -> setEnterFlag(ctx, "shadow", true)))
+                        .then(Commands.literal("关").executes(ctx -> setEnterFlag(ctx, "shadow", false))))
+                    .then(Commands.literal("enterbold")
+                        .then(Commands.literal("开").executes(ctx -> setEnterFlag(ctx, "bold", true)))
+                        .then(Commands.literal("关").executes(ctx -> setEnterFlag(ctx, "bold", false))))
+                    .then(Commands.literal("enteritalic")
+                        .then(Commands.literal("开").executes(ctx -> setEnterFlag(ctx, "italic", true)))
+                        .then(Commands.literal("关").executes(ctx -> setEnterFlag(ctx, "italic", false))))
+                    .then(Commands.literal("enterbackground")
+                        .then(Commands.literal("开").executes(ctx -> setEnterFlag(ctx, "background", true)))
+                        .then(Commands.literal("关").executes(ctx -> setEnterFlag(ctx, "background", false))))
                     .then(Commands.literal("shape")
                         .then(Commands.literal("box").executes(ctx -> setShape(ctx, GammaRegion.Shape.BOX)))
                         .then(Commands.literal("sphere").executes(ctx -> setShape(ctx, GammaRegion.Shape.SPHERE)))
@@ -119,7 +165,10 @@ public final class GammaCommands {
             .append(" §7| §r优先级 ").append(r.priority)
             .append(" §7| §r平滑 ").append(r.smooth ? "开(" + GammaManager.formatGamma(r.smoothSpeed) + "/秒)" : "关")
             .append(" §7| §r全高 ").append(onOff(r.fullHeight))
-            .append(" §7| §r提示 ").append(onOff(r.announce));
+            .append(" §7| §r进入提示 ").append(onOff(r.announce))
+            .append(" §7| §r离开提示 ").append(onOff(r.leaveAnnounce))
+            .append(" §7| §r视野提亮 ").append(onOff(r.visibleBoost))
+            .append(" §7| §r防刷怪 ").append(onOff(r.noSpawn));
         if (!r.enterText.isEmpty() || !r.enterCommand.isEmpty() || !r.leaveCommand.isEmpty()) {
             sb.append(" §7| §r自定义：");
             if (!r.enterText.isEmpty()) {
@@ -200,6 +249,34 @@ public final class GammaCommands {
         if (!r.leaveCommand.isEmpty()) {
             src.sendSuccess(() -> Component.literal(" §7离开命令: §r" + r.leaveCommand), false);
         }
+        src.sendSuccess(() -> Component.literal(" §7进入提示样式: §r字体="
+            + (r.enterFont.isEmpty() ? "默认" : r.enterFont)
+            + " 位置=" + GammaRegion.PromptAnchor.byOrdinal(r.enterAnchor).label
+            + " 偏移=" + r.enterOffsetX + "," + r.enterOffsetY
+            + " 缩放=" + GammaManager.formatGamma(r.enterScale)
+            + " 粗体=" + onOff(r.enterBold) + " 斜体=" + onOff(r.enterItalic)
+            + " 阴影=" + onOff(r.enterShadow) + " 背景=" + onOff(r.enterBackground)
+            + " 淡入/停留/淡出=" + GammaManager.formatGamma(r.enterFadeIn) + "/"
+            + GammaManager.formatGamma(r.enterStay) + "/" + GammaManager.formatGamma(r.enterFadeOut) + " 秒"), false);
+        return 1;
+    }
+
+    private static int debug(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        if (!(src.getEntity() instanceof net.minecraft.server.level.ServerPlayer sp)) {
+            src.sendFailure(Component.literal("该命令只能由玩家执行"));
+            return 0;
+        }
+        GammaRegion here = GammaManager.getRegionAt(sp);
+        String msg = "§b[伽马片区诊断] §r玩家 " + sp.getGameProfile().getName()
+            + " §7| §r服务端识别为模组客户端：" + onOff(GammaManager.isModdedClient(sp))
+            + " §7| §r通道 gamma_state=" + onOff(GammaManager.hasClientChannel(sp, GammaNetwork.GammaStatePayload.TYPE))
+            + " zone_hint=" + onOff(GammaManager.hasClientChannel(sp, GammaNetwork.ZoneHintPayload.TYPE))
+            + " boost_zones=" + onOff(GammaManager.hasClientChannel(sp, GammaNetwork.BoostZonesPayload.TYPE))
+            + " §7| §r夜视回退开关=" + onOff(GammaConfig.NIGHT_VISION_FALLBACK.get())
+            + " 已施加=" + onOff(GammaManager.isFallbackApplied(sp))
+            + " §7| §r所在片区=" + (here == null ? "无" : here.displayName());
+        src.sendSuccess(() -> Component.literal(msg), false);
         return 1;
     }
 
@@ -437,6 +514,18 @@ public final class GammaCommands {
                 r.announce = on;
                 msg = "片区 " + r.displayName() + " 进入提示文字：" + onOff(on);
             }
+            case "leaveannounce" -> {
+                r.leaveAnnounce = on;
+                msg = "片区 " + r.displayName() + " 离开提示文字：" + onOff(on);
+            }
+            case "visibleboost" -> {
+                r.visibleBoost = on;
+                msg = "片区 " + r.displayName() + " 视野外可见时同步提亮：" + onOff(on);
+            }
+            case "nospawn" -> {
+                r.noSpawn = on;
+                msg = "片区 " + r.displayName() + " 防刷怪：" + onOff(on);
+            }
             case "fullheight" -> {
                 if (r.fullHeight == on) {
                     final String already = "片区 " + r.displayName() + " 选取全部高度已是 " + onOff(on) + "，范围 " + r.boundsString();
@@ -459,6 +548,163 @@ public final class GammaCommands {
         data.setDirty();
         GammaManager.refreshAll(server);
         final String out = msg;
+        src.sendSuccess(() -> Component.literal(out), true);
+        return 1;
+    }
+
+    private static GammaRegion editableZone(CommandSourceStack src, CommandContext<CommandSourceStack> ctx, MinecraftServer server) {
+        String id = StringArgumentType.getString(ctx, "id").toLowerCase(Locale.ROOT);
+        GammaRegion r = GammaZoneData.get(server).get(id);
+        if (r == null) {
+            src.sendFailure(Component.literal("未找到片区: " + id));
+        }
+        return r;
+    }
+
+    private static int setEnterFont(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        String raw = StringArgumentType.getString(ctx, "font").trim();
+        String font;
+        if (raw.equals("默认") || raw.equals("default") || raw.equals("-") || raw.equals("无")) {
+            font = "";
+        } else {
+            font = GammaRegion.normalizeFontId(raw);
+            if (font.isEmpty()) {
+                src.sendFailure(Component.literal("字体 ID 格式不正确，应为 命名空间:字体名（例如 server:my_font），需客户端已加载该字体"));
+                return 0;
+            }
+        }
+        r.enterFont = font;
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        final String shown = font.isEmpty() ? "（默认字体）" : "：" + font;
+        src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 进入提示字体" + shown), true);
+        return 1;
+    }
+
+    private static int setEnterPos(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        String key = StringArgumentType.getString(ctx, "pos").toLowerCase(Locale.ROOT);
+        int anchor;
+        switch (key) {
+            case "tl", "top_left" -> anchor = 0;
+            case "tc", "top_center" -> anchor = 1;
+            case "tr", "top_right" -> anchor = 2;
+            case "ml", "middle_left" -> anchor = 3;
+            case "center", "c" -> anchor = 4;
+            case "mr", "middle_right" -> anchor = 5;
+            case "bl", "bottom_left" -> anchor = 6;
+            case "bc", "bottom_center" -> anchor = 7;
+            case "br", "bottom_right" -> anchor = 8;
+            default -> {
+                src.sendFailure(Component.literal("未知位置，可用：tl tc tr ml center mr bl bc br"));
+                return 0;
+            }
+        }
+        r.enterAnchor = anchor;
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        final String label = GammaRegion.PromptAnchor.byOrdinal(anchor).label;
+        src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 进入提示位置：" + label), true);
+        return 1;
+    }
+
+    private static int setEnterScale(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        float v = GammaRegion.clampEnterScale(FloatArgumentType.getFloat(ctx, "value"));
+        r.enterScale = v;
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 进入提示缩放："
+            + GammaManager.formatGamma(v) + " 倍"), true);
+        return 1;
+    }
+
+    private static int setEnterOffset(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        int x = GammaRegion.clampEnterOffset(IntegerArgumentType.getInteger(ctx, "x"));
+        int y = GammaRegion.clampEnterOffset(IntegerArgumentType.getInteger(ctx, "y"));
+        r.enterOffsetX = x;
+        r.enterOffsetY = y;
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 进入提示偏移：" + x + ", " + y), true);
+        return 1;
+    }
+
+    private static int setEnterFade(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        float fi = GammaRegion.clampEnterFade(FloatArgumentType.getFloat(ctx, "fadeIn"));
+        float stay = GammaRegion.clampEnterStay(FloatArgumentType.getFloat(ctx, "stay"));
+        float fo = GammaRegion.clampEnterFade(FloatArgumentType.getFloat(ctx, "fadeOut"));
+        r.enterFadeIn = fi;
+        r.enterStay = stay;
+        r.enterFadeOut = fo;
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 进入提示时长（淡入/停留/淡出）："
+            + GammaManager.formatGamma(fi) + " / " + GammaManager.formatGamma(stay) + " / "
+            + GammaManager.formatGamma(fo) + " 秒"), true);
+        return 1;
+    }
+
+    private static int setEnterFlag(CommandContext<CommandSourceStack> ctx, String flag, boolean on) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        String label;
+        switch (flag) {
+            case "shadow" -> {
+                r.enterShadow = on;
+                label = "阴影";
+            }
+            case "bold" -> {
+                r.enterBold = on;
+                label = "粗体";
+            }
+            case "italic" -> {
+                r.enterItalic = on;
+                label = "斜体";
+            }
+            case "background" -> {
+                r.enterBackground = on;
+                label = "背景条";
+            }
+            default -> {
+                return 0;
+            }
+        }
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        final String out = "片区 " + r.displayName() + " 进入提示" + label + "：" + onOff(on);
         src.sendSuccess(() -> Component.literal(out), true);
         return 1;
     }

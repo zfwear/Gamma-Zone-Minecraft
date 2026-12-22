@@ -9,7 +9,7 @@ $projName = Split-Path -Leaf $proj
 $buildDir = Join-Path $proj 'build'
 $classesDir = Join-Path $buildDir 'classes'
 $distDir = Join-Path $proj 'dist'
-$version = '1.0.0'
+$version = '1.0.1'
 $jarName = "gammazone-$version.jar"
 
 New-Item -ItemType Directory -Force -Path $classesDir, $distDir | Out-Null

@@ -4,13 +4,14 @@ license="MIT"
 
 [[mods]]
 modId="gammazone"
-version="1.0.0"
+version="1.0.1"
 displayName="Gamma Zone"
 authors="Zfwear"
 logoFile="icon.png"
 displayTest="IGNORE_ALL_VERSION"
 description='''Defines cubic regions ("gamma zones") that change the brightness (gamma) for every player inside, so large builds stay visible without placing lights.
-The server owns zone data, commands and items. Clients with the same jar get a real gamma override; vanilla clients get a hidden night-vision fallback instead. Built for Minecraft 1.21.1 and NeoForge 21.1.x.'''
+The server owns zone data, commands and items. Clients with the same jar get a real gamma override; vanilla clients get a hidden night-vision fallback instead.
+1.0.1 adds per-zone mob-spawn blocking (admin only), optional visible-from-outside brightness sync, separate enter/leave prompts and per-zone styled prompt text (font, position, scale, animation). Built for Minecraft 1.21.1 and NeoForge 21.1.x.'''
 
 [[mixins]]
 config="gammazone.mixins.json"
