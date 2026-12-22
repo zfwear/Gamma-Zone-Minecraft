@@ -92,6 +92,8 @@ public final class ShaderBrightnessOverlay {
         RenderSystem.disableCull();
         RenderSystem.depthMask(false);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        // 光影模式下实际绘制了整帧提亮/压暗层，向服务端回执“渲染生效”
+        ClientGammaState.markVisualApplied();
 
         if (gamma > 1.0F) {
             float lift = liftForGamma(gamma);

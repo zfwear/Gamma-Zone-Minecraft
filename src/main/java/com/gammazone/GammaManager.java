@@ -72,6 +72,12 @@ public final class GammaManager {
         String lastOverlaySig = "";
         String lastBoostSig = "";
         boolean fallbackApplied;
+        // 客户端渲染回执（用于判断是否需要夜视兜底）
+        boolean hasAck;
+        boolean ackVisual;
+        boolean ackDisabled;
+        int lastAckTick;
+        int pendingFallback;
     }
 
     private GammaManager() {
@@ -151,6 +157,40 @@ public final class GammaManager {
             st.lastBoostSig = "";
         }
         evaluate(player, true);
+    }
+
+    /** 客户端每 0.5 秒上报一次渲染回执：记录本机亮度覆盖是否真的渲染生效。 */
+    public static void onClientAck(ServerPlayer player, boolean active, boolean visualApplied, boolean disabledMod) {
+        PlayerState st = STATES.computeIfAbsent(player.getUUID(), k -> new PlayerState());
+        MinecraftServer server = player.getServer();
+        st.hasAck = true;
+        st.ackVisual = active && visualApplied;
+        st.ackDisabled = disabledMod;
+        st.lastAckTick = server == null ? st.lastAckTick : server.getTickCount();
+    }
+
+    /**
+     * 夜视兜底判定（纯函数）：
+     * - 只对伽马大于 1 的提亮片区兜底（压暗片区不能用夜视）；
+     * - 未装模组客户端直接兜底；
+     * - 已装模组客户端收到新鲜回执时：回执禁用模组或已渲染生效则不兜底，明确未生效则兜底；
+     * - 迟迟收不到回执（超过 30 tick 宽限）也兜底，避免客户端渲染链路失效时一直没效果。
+     */
+    public static boolean fallbackDecision(boolean modded, float gamma, boolean ackFresh, boolean ackVisual,
+                                           boolean ackDisabled, int pendingTicks) {
+        if (!(gamma > 1.001F)) {
+            return false;
+        }
+        if (!modded) {
+            return true;
+        }
+        if (ackFresh) {
+            if (ackDisabled) {
+                return false;
+            }
+            return !ackVisual;
+        }
+        return pendingTicks > 30;
     }
 
     public static void onLogout(ServerPlayer player) {
@@ -307,20 +347,36 @@ public final class GammaManager {
                 st.lastSentSpeed = speed;
                 st.lastSentZone = zoneName;
             }
-            if (st.fallbackApplied) {
-                clearFallback(player, st);
+        }
+
+        // 统一夜视兜底：未装模组客户端照旧；已装模组客户端只有在确认渲染生效后才不兜底，
+        // 若客户端渲染链路静默失效（截图里没变化 / 光影叠层没跑 / 光照贴图没走到覆盖值），超时后自动补夜视提亮。
+        GammaRegion fallbackRegion = region;
+        if (fallbackRegion == null) {
+            fallbackRegion = bestVisibleBoostForFallback(player, data, dim);
+        }
+        boolean wantFallback = false;
+        if (fallbackRegion != null && GammaConfig.NIGHT_VISION_FALLBACK.get()) {
+            if (modded) {
+                int now = server.getTickCount();
+                boolean fresh = st.hasAck && (now - st.lastAckTick) <= 40;
+                if (fresh && (st.ackVisual || st.ackDisabled)) {
+                    st.pendingFallback = 0;
+                } else {
+                    st.pendingFallback++;
+                }
+                wantFallback = fallbackDecision(true, fallbackRegion.gamma, fresh, st.ackVisual, st.ackDisabled, st.pendingFallback);
+            } else {
+                st.pendingFallback = 0;
+                wantFallback = fallbackDecision(false, fallbackRegion.gamma, false, false, false, 0);
             }
         } else {
-            GammaRegion fallbackRegion = region;
-            if (fallbackRegion == null) {
-                fallbackRegion = bestVisibleBoostForFallback(player, data, dim);
-            }
-            boolean wantFallback = fallbackRegion != null && GammaConfig.NIGHT_VISION_FALLBACK.get();
-            if (wantFallback) {
-                applyOrRefreshFallback(player, st);
-            } else if (st.fallbackApplied) {
-                clearFallback(player, st);
-            }
+            st.pendingFallback = 0;
+        }
+        if (wantFallback) {
+            applyOrRefreshFallback(player, st);
+        } else if (st.fallbackApplied) {
+            clearFallback(player, st);
         }
 
         String regionId = region != null ? region.id : null;

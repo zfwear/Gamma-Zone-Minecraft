@@ -1,6 +1,7 @@
 package com.gammazone.client.mixin;
 
 import com.gammazone.client.ClientGammaState;
+import com.gammazone.client.ShaderCompat;
 
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
@@ -24,6 +25,10 @@ public abstract class LightTextureMixin {
     )
     private OptionInstance<Double> gammazone$overrideGamma(Options options) {
         if (ClientGammaState.isActive()) {
+            if (!ShaderCompat.isShaderPackInUse()) {
+                // 没有开光影时，光照贴图就是实际画面亮度的来源，这里标志着覆盖真的生效了
+                ClientGammaState.markVisualApplied();
+            }
             return ClientGammaState.overrideOption();
         }
         return options.gamma();

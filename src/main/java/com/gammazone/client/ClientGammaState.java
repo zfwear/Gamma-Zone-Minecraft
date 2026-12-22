@@ -48,6 +48,8 @@ public final class ClientGammaState {
     private static boolean personalApplied = false;
     /** 当前目标是否来自视野外可见提亮。 */
     private static boolean boostApplied = false;
+    /** 最近一次确认“覆盖值真的被渲染管线使用”的时间戳（光照贴图重定向或光影叠层绘制时刷新）。 */
+    private static volatile long lastVisualAppliedMs = 0L;
 
     /**
      * 专用于覆盖的 OptionInstance。构造时借用 UnitDouble 仅满足构造参数；
@@ -99,6 +101,16 @@ public final class ClientGammaState {
 
     public static boolean isServerAcked() {
         return serverAck;
+    }
+
+    /** 客户端渲染管线真的使用了覆盖伽马值时调用（由 LightTextureMixin / ShaderBrightnessOverlay 调用）。 */
+    public static void markVisualApplied() {
+        lastVisualAppliedMs = System.currentTimeMillis();
+    }
+
+    /** 最近 1.5 秒内覆盖值是否真的渲染生效过（用于向服务端回报，决定是否需要夜视兜底）。 */
+    public static boolean isVisualAppliedRecently() {
+        return System.currentTimeMillis() - lastVisualAppliedMs < 1500L;
     }
 
     /** 当前镜头视锥内可见、开启了视野外提亮的片区（服务端已按生效优先级排序）。 */
@@ -251,6 +263,7 @@ public final class ClientGammaState {
         serverZoneName = "";
         serverAck = false;
         boostZones = Collections.emptyList();
+        lastVisualAppliedMs = 0L;
     }
 
     private static void writeOverride(double value) {

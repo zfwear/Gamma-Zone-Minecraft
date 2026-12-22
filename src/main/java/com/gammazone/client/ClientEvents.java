@@ -31,7 +31,9 @@ import net.neoforged.neoforge.network.PacketDistributor;
 @EventBusSubscriber(modid = GammaZoneMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
 public final class ClientEvents {
     private static final int HELLO_RETRY_TICKS = 20;
+    private static final int ACK_INTERVAL_TICKS = 10;
     private static int helloTimer = 0;
+    private static int ackTimer = 0;
     private static boolean helloInFlight = false;
 
     private ClientEvents() {
@@ -61,6 +63,7 @@ public final class ClientEvents {
     public static void onLoggingIn(ClientPlayerNetworkEvent.LoggingIn event) {
         ClientGammaState.fullReset();
         helloTimer = 0;
+        ackTimer = 0;
         helloInFlight = sendHello(event.getPlayer().connection);
     }
 
@@ -69,10 +72,22 @@ public final class ClientEvents {
         ClientGammaState.tick();
         Minecraft mc = Minecraft.getInstance();
         // 直到收到服务端任意一次状态同步前，每秒重试一次握手（修复进服握手丢失导致只收到提示没有亮度）
-        if (mc != null && mc.player != null && mc.getConnection() != null && !ClientGammaState.isServerAcked()) {
-            if (++helloTimer >= HELLO_RETRY_TICKS) {
-                helloTimer = 0;
-                helloInFlight = sendHello(mc.getConnection());
+        if (mc != null && mc.player != null && mc.getConnection() != null) {
+            if (!ClientGammaState.isServerAcked()) {
+                if (++helloTimer >= HELLO_RETRY_TICKS) {
+                    helloTimer = 0;
+                    helloInFlight = sendHello(mc.getConnection());
+                }
+            }
+            // 每 0.5 秒向服务端回报渲染回执：服务端据此判断是否需要用隐藏夜视兜底提亮
+            if (++ackTimer >= ACK_INTERVAL_TICKS) {
+                ackTimer = 0;
+                ClientPacketListener conn = mc.getConnection();
+                if (conn instanceof ICommonPacketListener ext && ext.hasChannel(GammaNetwork.GammaAckPayload.TYPE)) {
+                    PacketDistributor.sendToServer(new GammaNetwork.GammaAckPayload(
+                        ClientGammaState.isActive(), ClientGammaState.isVisualAppliedRecently(),
+                        GammaClientConfig.DISABLE_MOD.get()));
+                }
             }
         }
     }

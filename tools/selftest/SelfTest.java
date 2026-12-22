@@ -527,6 +527,20 @@ public final class SelfTest {
             "BoostZonesPayload round-trip (2 zones, negative coords + shapes + smooth)");
         buf.clear();
 
+        // 客户端渲染回执与夜视自动兜底判定
+        GammaNetwork.GammaAckPayload ack = new GammaNetwork.GammaAckPayload(true, true, false);
+        buf.clear();
+        GammaNetwork.GammaAckPayload.STREAM_CODEC.encode(buf, ack);
+        check(GammaNetwork.GammaAckPayload.STREAM_CODEC.decode(buf).equals(ack), "GammaAckPayload round-trip");
+        buf.clear();
+        check(!GammaManager.fallbackDecision(false, 1.0F, false, false, false, 99), "fallbackDecision: gamma<=1 never falls back");
+        check(GammaManager.fallbackDecision(false, 4.0F, false, false, false, 0), "fallbackDecision: unmodded bright zone falls back");
+        check(!GammaManager.fallbackDecision(true, 4.0F, true, true, false, 99), "fallbackDecision: modded with fresh visual ack -> no fallback");
+        check(GammaManager.fallbackDecision(true, 4.0F, true, false, false, 0), "fallbackDecision: modded ack says not visually applied -> fallback");
+        check(!GammaManager.fallbackDecision(true, 4.0F, true, false, true, 99), "fallbackDecision: modded disabled mod -> no fallback");
+        check(!GammaManager.fallbackDecision(true, 4.0F, false, false, false, 30), "fallbackDecision: modded no ack within grace -> no fallback yet");
+        check(GammaManager.fallbackDecision(true, 4.0F, false, false, false, 31), "fallbackDecision: modded no ack past grace -> fallback");
+
         System.out.println();
         System.out.println("ALL PASSED: " + passed + " checks");
     }

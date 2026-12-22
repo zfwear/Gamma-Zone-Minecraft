@@ -29,7 +29,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class GammaNetwork {
     /** 网络协议版本：负载结构变化时递增。 */
-    public static final String PROTOCOL_VERSION = "6";
+    public static final String PROTOCOL_VERSION = "7";
 
     private GammaNetwork() {
     }
@@ -46,6 +46,15 @@ public final class GammaNetwork {
         registrar.playToClient(ToggleHudPayload.TYPE, ToggleHudPayload.STREAM_CODEC, GammaNetwork::onToggleHud);
         registrar.playToClient(ZoneHintPayload.TYPE, ZoneHintPayload.STREAM_CODEC, GammaNetwork::onZoneHint);
         registrar.playToClient(BoostZonesPayload.TYPE, BoostZonesPayload.STREAM_CODEC, GammaNetwork::onBoostZones);
+        registrar.playToServer(GammaAckPayload.TYPE, GammaAckPayload.STREAM_CODEC, GammaNetwork::onAck);
+    }
+
+    private static void onAck(GammaAckPayload payload, IPayloadContext context) {
+        context.enqueueWork(() -> {
+            if (context.player() instanceof ServerPlayer player) {
+                GammaManager.onClientAck(player, payload.active(), payload.visualApplied(), payload.disabledMod());
+            }
+        });
     }
 
     private static void onZoneHint(ZoneHintPayload payload, IPayloadContext context) {
@@ -221,6 +230,27 @@ public final class GammaNetwork {
 
         @Override
         public Type<ZoneHintPayload> type() {
+            return TYPE;
+        }
+    }
+
+    /**
+     * C2S：客户端渲染回执。客户端每 0.5 秒上报一次：
+     * active = 本机伽马覆盖是否处于激活状态；visualApplied = 最近 1.5 秒内是否真的通过光照贴图或光影叠层渲染过覆盖值；
+     * disabledMod = 玩家是否在客户端配置里禁用了整个模组。服务端据此判断是否需要给该玩家加隐藏夜视保底。
+     */
+    public record GammaAckPayload(boolean active, boolean visualApplied, boolean disabledMod) implements CustomPacketPayload {
+        public static final Type<GammaAckPayload> TYPE =
+            new Type<>(ResourceLocation.fromNamespaceAndPath(GammaZoneMod.MODID, "gamma_ack"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, GammaAckPayload> STREAM_CODEC =
+            StreamCodec.composite(
+                ByteBufCodecs.BOOL, GammaAckPayload::active,
+                ByteBufCodecs.BOOL, GammaAckPayload::visualApplied,
+                ByteBufCodecs.BOOL, GammaAckPayload::disabledMod,
+                GammaAckPayload::new);
+
+        @Override
+        public Type<GammaAckPayload> type() {
             return TYPE;
         }
     }
