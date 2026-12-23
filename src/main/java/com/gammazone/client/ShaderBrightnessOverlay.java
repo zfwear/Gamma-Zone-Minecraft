@@ -1,6 +1,7 @@
 package com.gammazone.client;
 
 import com.gammazone.GammaZoneMod;
+import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
 import com.mojang.blaze3d.vertex.BufferUploader;
@@ -13,32 +14,45 @@ import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
+import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL30;
 import org.slf4j.Logger;
 
 /**
  * 光影开启时的伽马片区亮度实现（客户端渲染层）。
  *
- * <p>开启 Iris 光影包后，世界画面由光影管线自行计算光照，原版光照贴图里的 gamma 不再参与最终成像，
- * 因此不能靠改 gamma 达到提亮效果。1.0.1 起改为在 GUI 渲染阶段的最底层图层绘制整屏颜色叠加
- * （不关闭光影、不修改光影包，也不在 GameRenderer 的世界渲染管线里改投影/帧缓冲状态，
- * 避免和路径追踪等重光影包冲突）：</p>
- * <ul>
- *   <li>当前伽马 &gt; 1：加法混合叠加（加多少随伽马值增大，最多 +0.85），整体提亮、抬升暗部；</li>
- *   <li>当前伽马 &lt; 1：乘法混合压暗（系数 = 伽马值，最低 0.05），用于偏暗片区。</li>
- * </ul>
+ * <p>开启 Iris 光影包后，世界画面由光影管线自行计算光照，原版光照贴图里的 gamma 不再参与最终成像。
+ * 因为要同时兼容“服务器的统一光影包”和玩家自己安装的各种光影包（包括路径追踪），这里不修改任何
+ * 光影包内部管线，而是在世界画面与光影合成全部完成后、GUI 最底层图层里做屏幕空间后处理：</p>
+ *
+ * <ol>
+ *   <li>首选：把主帧缓冲颜色拷贝到临时纹理，用自定义核心着色器做亮度曲线
+ *       `rgb = pow(rgb, 1 / Gamma)`（Gamma &gt; 1 提亮暗部且保留黑位与高光，Gamma &lt; 1 压暗），再整屏写回；</li>
+ *   <li>兜底：若自定义着色器缺失或绘制异常，退回单次整屏加法（提亮）/乘法（压暗）叠层；</li>
+ *   <li>两种路径都包在 try/catch 里，出错只禁用本机叠层并记录日志，不会让游戏闪退。</li>
+ * </ol>
  *
  * <p>叠加使用 {@link ClientGammaState#getGamma()} 的当前插值结果，因此平滑过渡在光影下同样生效。
- * 绘制过程整体包在 try/catch 中：若某个光影包导致叠层绘制异常，只禁用本机叠层并记录日志，不会让游戏闪退。</p>
+ * 未开启光影时本类不做任何绘制，仍由 {@code LightTextureMixin} 改原版光照贴图的 gamma。</p>
  */
 public final class ShaderBrightnessOverlay {
     private static final Logger LOGGER = LogUtils.getLogger();
-    /** 伽马值从 1.0 提升到 1.0 + LIFT_GAMMA_SPAN 时，叠加亮度线性达到 MAX_LIFT。 */
+    /** 兜底加法叠层：伽马值从 1.0 提升到 1.0 + LIFT_GAMMA_SPAN 时，叠加亮度线性达到 MAX_LIFT。 */
     private static final float LIFT_GAMMA_SPAN = 4.0F;
     private static final float MAX_LIFT = 0.85F;
-    /** 叠层绘制异常后禁用本机叠层，避免每帧反复报错。 */
+    /** 曲线后处理失败后禁用曲线路径，改用兜底叠层。 */
+    private static boolean disableCurve = false;
+    /** 兜底叠层也失败后禁用本机全部光影叠层。 */
     private static boolean disableOverlay = false;
+
+    // 屏幕空间后处理用的临时颜色纹理与帧缓冲
+    private static int copyTextureId = -1;
+    private static int copyFboId = -1;
+    private static int copyWidth = -1;
+    private static int copyHeight = -1;
 
     private ShaderBrightnessOverlay() {
     }
@@ -62,45 +76,119 @@ public final class ShaderBrightnessOverlay {
 
     /**
      * 注册在 GUI 最底层图层（在快捷栏、聊天栏等所有原版 GUI 之前绘制）：
-     * 此时世界画面已经在主帧缓冲里，且光影管线已经结束，绘制整屏叠层不会干扰光影渲染流程。
+     * 此时世界画面已经在主帧缓冲里，且光影管线已经结束，绘制整屏后处理不会干扰光影渲染流程。
      */
     public static void renderGui(GuiGraphics graphics, DeltaTracker deltaTracker) {
         if (disableOverlay) {
             return;
         }
         try {
-            renderGuiUnsafe(graphics);
+            float gamma = activeGammaOrNaN();
+            if (Float.isNaN(gamma)) {
+                return;
+            }
+            if (!disableCurve && ClientModBusEvents.getBrightnessShader() != null) {
+                try {
+                    if (renderCurvePass(graphics, gamma)) {
+                        return;
+                    }
+                } catch (Throwable t) {
+                    disableCurve = true;
+                    cleanupCopyTarget();
+                    LOGGER.warn("[{}] 光影亮度曲线后处理失败，已改为整屏叠层兜底", GammaZoneMod.MODID, t);
+                }
+            }
+            renderSimpleOverlay(graphics, gamma);
         } catch (Throwable t) {
             disableOverlay = true;
-            LOGGER.warn("[{}] 光影模式亮度叠层绘制失败，已禁用本机叠层（不影响其他功能）", GammaZoneMod.MODID, t);
+            cleanupCopyTarget();
+            LOGGER.warn("[{}] 光影模式亮度处理失败，已禁用本机光影亮度层（不影响其他功能）", GammaZoneMod.MODID, t);
         }
     }
 
-    private static void renderGuiUnsafe(GuiGraphics graphics) {
+    /** 满足绘制条件时返回当前伽马值，否则返回 NaN（不绘制）。 */
+    private static float activeGammaOrNaN() {
         if (!ClientGammaState.isActive()) {
-            return;
+            return Float.NaN;
         }
         float gamma = ClientGammaState.getGamma();
         if (Math.abs(gamma - 1.0F) < 0.01F) {
-            return;
+            return Float.NaN;
         }
         if (!ShaderCompat.isShaderPackInUse()) {
-            return;
+            return Float.NaN;
         }
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.level == null || mc.player == null) {
-            return;
+            return Float.NaN;
         }
-        int width = mc.getWindow().getGuiScaledWidth();
-        int height = mc.getWindow().getGuiScaledHeight();
-        if (width <= 0 || height <= 0) {
-            return;
+        if (mc.getWindow().getWidth() <= 0 || mc.getWindow().getHeight() <= 0
+            || mc.getWindow().getGuiScaledWidth() <= 0 || mc.getWindow().getGuiScaledHeight() <= 0) {
+            return Float.NaN;
+        }
+        return gamma;
+    }
+
+    /** 首选路径：屏幕空间亮度曲线后处理。返回 false 表示当前无法走曲线路径（回退到整屏叠层）。 */
+    private static boolean renderCurvePass(GuiGraphics graphics, float gamma) {
+        ShaderInstance shader = ClientModBusEvents.getBrightnessShader();
+        if (shader == null) {
+            return false;
+        }
+        Uniform gammaUniform = shader.getUniform("Gamma");
+        if (gammaUniform == null) {
+            return false;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        int width = mc.getWindow().getWidth();
+        int height = mc.getWindow().getHeight();
+        if (width <= 0 || height <= 0 || !ensureCopyTarget(width, height)) {
+            return false;
         }
 
-        // 确实要绘制了：向服务端回执“渲染生效”
         ClientGammaState.markVisualApplied();
+        graphics.flush();
 
-        // 先冲刷之前缓冲的 GUI 绘制，再画整屏叠层，最后让后续 GUI 图层正常画在上面
+        // 1) 把主帧缓冲（当前绘制 FBO）的颜色拷贝到临时纹理
+        int prevDraw = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        int prevRead = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+        int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevDraw);
+        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, copyFboId);
+        GL30.glBlitFramebuffer(0, 0, copyWidth, copyHeight, 0, 0, copyWidth, copyHeight,
+            GL11.GL_COLOR_BUFFER_BIT, GL11.GL_NEAREST);
+        GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, prevRead);
+        GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, prevDraw);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
+
+        // 2) 用自定义曲线着色器把处理后的画面覆盖写回主帧缓冲
+        RenderSystem.disableBlend();
+        RenderSystem.disableDepthTest();
+        RenderSystem.disableCull();
+        RenderSystem.depthMask(false);
+        gammaUniform.set(gamma);
+        RenderSystem.setShader(() -> shader);
+        RenderSystem.setShaderTexture(0, copyTextureId);
+
+        Tesselator tesselator = Tesselator.getInstance();
+        BufferBuilder builder = tesselator.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_TEX);
+        builder.addVertex(-1.0F, -1.0F, 0.0F).setUv(0.0F, 0.0F);
+        builder.addVertex(1.0F, -1.0F, 0.0F).setUv(1.0F, 0.0F);
+        builder.addVertex(1.0F, 1.0F, 0.0F).setUv(1.0F, 1.0F);
+        builder.addVertex(-1.0F, 1.0F, 0.0F).setUv(0.0F, 1.0F);
+        BufferUploader.drawWithShader(builder.buildOrThrow());
+
+        RenderSystem.depthMask(true);
+        RenderSystem.enableCull();
+        RenderSystem.enableDepthTest();
+        // 给后续 GUI 图层留一个安全的默认着色器
+        RenderSystem.setShader(GameRenderer::getPositionColorShader);
+        return true;
+    }
+
+    /** 兜底路径：整屏加法（提亮）或乘法（压暗）叠层，不依赖自定义着色器。 */
+    private static void renderSimpleOverlay(GuiGraphics graphics, float gamma) {
+        ClientGammaState.markVisualApplied();
         graphics.flush();
         RenderSystem.enableBlend();
         RenderSystem.disableDepthTest();
@@ -108,6 +196,8 @@ public final class ShaderBrightnessOverlay {
         RenderSystem.depthMask(false);
         RenderSystem.setShader(GameRenderer::getPositionColorShader);
         Matrix4f matrix = graphics.pose().last().pose();
+        int width = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+        int height = Minecraft.getInstance().getWindow().getGuiScaledHeight();
 
         if (gamma > 1.0F) {
             float lift = liftForGamma(gamma);
@@ -134,5 +224,65 @@ public final class ShaderBrightnessOverlay {
         builder.addVertex(matrix, w, 0.0F, 0.0F).setColor(r, g, b, a);
         builder.addVertex(matrix, 0.0F, 0.0F, 0.0F).setColor(r, g, b, a);
         BufferUploader.drawWithShader(builder.buildOrThrow());
+    }
+
+    /** 创建/复用与窗口大小一致的临时颜色纹理和帧缓冲。 */
+    private static boolean ensureCopyTarget(int width, int height) {
+        if (copyFboId != -1 && copyWidth == width && copyHeight == height) {
+            return true;
+        }
+        cleanupCopyTarget();
+        int tex = GL11.glGenTextures();
+        int fbo = GL30.glGenFramebuffers();
+        if (tex == 0 || fbo == 0) {
+            if (tex != 0) {
+                GL11.glDeleteTextures(tex);
+            }
+            if (fbo != 0) {
+                GL30.glDeleteFramebuffers(fbo);
+            }
+            return false;
+        }
+        int prevTex = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int prevFbo = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, tex);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
+        GL11.glTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGBA8, width, height, 0,
+            GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, (java.nio.ByteBuffer) null);
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo);
+        GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D, tex, 0);
+        int status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER);
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, prevFbo);
+        GL11.glBindTexture(GL11.GL_TEXTURE_2D, prevTex);
+        if (status != GL30.GL_FRAMEBUFFER_COMPLETE) {
+            GL30.glDeleteFramebuffers(fbo);
+            GL11.glDeleteTextures(tex);
+            return false;
+        }
+        copyTextureId = tex;
+        copyFboId = fbo;
+        copyWidth = width;
+        copyHeight = height;
+        return true;
+    }
+
+    private static void cleanupCopyTarget() {
+        try {
+            if (copyFboId != -1) {
+                GL30.glDeleteFramebuffers(copyFboId);
+            }
+            if (copyTextureId != -1) {
+                GL11.glDeleteTextures(copyTextureId);
+            }
+        } catch (Throwable ignored) {
+            // 清理失败只影响显存回收，忽略
+        }
+        copyFboId = -1;
+        copyTextureId = -1;
+        copyWidth = -1;
+        copyHeight = -1;
     }
 }

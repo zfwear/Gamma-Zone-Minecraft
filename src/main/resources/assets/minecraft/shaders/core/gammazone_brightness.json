@@ -1,0 +1,10 @@
+{
+    "vertex": "gammazone_brightness",
+    "fragment": "gammazone_brightness",
+    "samplers": [
+        { "name": "Sampler0" }
+    ],
+    "uniforms": [
+        { "name": "Gamma", "type": "float", "count": 1, "values": [ 1.0 ] }
+    ]
+}
