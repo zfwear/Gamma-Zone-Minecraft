@@ -1,5 +1,6 @@
 package com.gammazone.client;
 
+import com.gammazone.GammaNetwork.BoostZone;
 import com.gammazone.GammaZoneMod;
 import com.mojang.blaze3d.shaders.Uniform;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -15,6 +16,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
@@ -135,8 +137,7 @@ public final class ShaderBrightnessOverlay {
         if (shader == null) {
             return false;
         }
-        Uniform gammaUniform = shader.getUniform("Gamma");
-        if (gammaUniform == null) {
+        if (shader.getUniform("FullGamma") == null || shader.getUniform("FullMode") == null) {
             return false;
         }
         Minecraft mc = Minecraft.getInstance();
@@ -166,7 +167,7 @@ public final class ShaderBrightnessOverlay {
         RenderSystem.disableDepthTest();
         RenderSystem.disableCull();
         RenderSystem.depthMask(false);
-        gammaUniform.set(gamma);
+        applyCurveUniforms(shader, gamma, width, height);
         RenderSystem.setShader(() -> shader);
         RenderSystem.setShaderTexture(0, copyTextureId);
 
@@ -224,6 +225,78 @@ public final class ShaderBrightnessOverlay {
         builder.addVertex(matrix, w, 0.0F, 0.0F).setColor(r, g, b, a);
         builder.addVertex(matrix, 0.0F, 0.0F, 0.0F).setColor(r, g, b, a);
         BufferUploader.drawWithShader(builder.buildOrThrow());
+    }
+
+    /**
+     * 设置亮度曲线着色器参数：
+     * - 人在片区内（或开启个人伽马固定）：FullMode=1，整屏曲线；
+     * - 人在片区外且开启了“视野外可见提亮”的片区在视野内：FullMode=0，传入最多 4 个可见片区，
+     *   由着色器按像素射线判断是否命中片区，只提亮画面里属于片区的部分。
+     */
+    private static void applyCurveUniforms(ShaderInstance shader, float gamma, int width, int height) {
+        boolean masked = ClientGammaState.isBoostActive() && !ClientGammaState.isServerActive();
+        float[] zoneData = new float[32];
+        int zoneCount = 0;
+        if (masked) {
+            for (BoostZone z : ClientGammaState.getBoostZones()) {
+                if (zoneCount >= 4) {
+                    break;
+                }
+                if (!ClientVisibleZones.isZoneVisible(z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ())) {
+                    continue;
+                }
+                int b = zoneCount * 8;
+                zoneData[b] = z.minX();
+                zoneData[b + 1] = z.minY();
+                zoneData[b + 2] = z.minZ();
+                zoneData[b + 3] = z.maxX() + 1.0F;
+                zoneData[b + 4] = z.maxY() + 1.0F;
+                zoneData[b + 5] = z.maxZ() + 1.0F;
+                zoneData[b + 6] = z.shape();
+                zoneData[b + 7] = z.gamma();
+                zoneCount++;
+            }
+            if (zoneCount == 0) {
+                masked = false;
+            }
+        }
+        setFloat(shader, "FullMode", masked ? 0.0F : 1.0F);
+        setFloat(shader, "FullGamma", gamma);
+        setFloat(shader, "ZoneCount", (float) zoneCount);
+        if (masked) {
+            setFloats(shader, "ZoneData", zoneData);
+        }
+        Vec3 cam = ClientVisibleZones.getCameraPos();
+        setFloat(shader, "CamPosX", (float) cam.x);
+        setFloat(shader, "CamPosY", (float) cam.y);
+        setFloat(shader, "CamPosZ", (float) cam.z);
+        setFloat(shader, "CamLookX", ClientVisibleZones.getLookX());
+        setFloat(shader, "CamLookY", ClientVisibleZones.getLookY());
+        setFloat(shader, "CamLookZ", ClientVisibleZones.getLookZ());
+        setFloat(shader, "CamUpX", ClientVisibleZones.getUpX());
+        setFloat(shader, "CamUpY", ClientVisibleZones.getUpY());
+        setFloat(shader, "CamUpZ", ClientVisibleZones.getUpZ());
+        setFloat(shader, "CamLeftX", ClientVisibleZones.getLeftX());
+        setFloat(shader, "CamLeftY", ClientVisibleZones.getLeftY());
+        setFloat(shader, "CamLeftZ", ClientVisibleZones.getLeftZ());
+        setFloat(shader, "TanHalfFovY", ClientVisibleZones.getTanHalfFovY());
+        setFloat(shader, "Aspect", ClientVisibleZones.getAspect());
+        setFloat(shader, "NdcPixelX", 2.0F / (float) width);
+        setFloat(shader, "NdcPixelY", 2.0F / (float) height);
+    }
+
+    private static void setFloat(ShaderInstance shader, String name, float value) {
+        Uniform u = shader.getUniform(name);
+        if (u != null) {
+            u.set(value);
+        }
+    }
+
+    private static void setFloats(ShaderInstance shader, String name, float[] values) {
+        Uniform u = shader.getUniform(name);
+        if (u != null) {
+            u.set(values);
+        }
     }
 
     /** 创建/复用与窗口大小一致的临时颜色纹理和帧缓冲。 */

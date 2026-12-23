@@ -15,6 +15,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.api.distmarker.Dist;
+import org.joml.Vector3f;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -101,6 +102,16 @@ public final class ClientEvents {
             Frustum frustum = new Frustum(event.getProjectionMatrix(), event.getModelViewMatrix());
             frustum.prepare(cam.x, cam.y, cam.z);
             ClientVisibleZones.update(frustum, cam);
+            Vector3f look = camera.getLookVector();
+            Vector3f up = camera.getUpVector();
+            Vector3f left = camera.getLeftVector();
+            float m11 = event.getProjectionMatrix().m11();
+            float tanHalf = 1.0F / Math.max(1.0E-4F, Math.abs(m11));
+            Minecraft mc = Minecraft.getInstance();
+            int fw = mc == null ? 1 : Math.max(1, mc.getWindow().getWidth());
+            int fh = mc == null ? 1 : Math.max(1, mc.getWindow().getHeight());
+            ClientVisibleZones.updateCamera(look.x, look.y, look.z, up.x, up.y, up.z,
+                left.x, left.y, left.z, tanHalf, (float) fw / (float) fh);
         }
         ClientZoneOverlay.render(event);
     }

@@ -99,6 +99,10 @@ public final class ClientGammaState {
         boostZones = (zones == null || zones.isEmpty()) ? Collections.emptyList() : List.copyOf(zones);
     }
 
+    public static List<BoostZone> getBoostZones() {
+        return boostZones;
+    }
+
     public static boolean isServerAcked() {
         return serverAck;
     }
