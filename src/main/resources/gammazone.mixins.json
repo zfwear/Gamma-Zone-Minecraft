@@ -6,7 +6,6 @@
   "client": [
     "LightTextureMixin",
     "OptionInstanceAccessor",
-    "GameRendererMixin",
     "CreativeSearchDedupeMixin"
   ],
   "injectors": {
