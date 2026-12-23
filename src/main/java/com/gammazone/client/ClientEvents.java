@@ -168,7 +168,6 @@ public final class ClientEvents {
                 + " §7| §r目标伽马=" + GammaManager.formatGamma(ClientGammaState.getTargetGamma())
                 + " 当前=" + GammaManager.formatGamma(ClientGammaState.getGamma())
                 + " §7| §r覆盖生效=" + (ClientGammaState.isActive() ? "是" : "否")
-                + " §7| §r视野提亮片区数=" + ClientGammaState.getBoostZoneCount()
                 + " §7| §r个人固定=" + (ClientGammaState.isPersonalLocked() ? "是" : "否")
                 + " §7| §r禁用模组=" + (GammaClientConfig.DISABLE_MOD.get() ? "是" : "否")
                 + " §7| §r进入/离开提示=" + (GammaClientConfig.SHOW_ENTRY_MESSAGES.get() ? "开" : "关") + "/"

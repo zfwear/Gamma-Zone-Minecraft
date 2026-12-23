@@ -6,7 +6,6 @@ import java.util.List;
 import com.gammazone.GammaClientConfig;
 import com.gammazone.GammaManager;
 import com.gammazone.GammaRegion;
-import com.gammazone.GammaNetwork.BoostZone;
 import com.gammazone.client.mixin.OptionInstanceAccessor;
 
 import net.minecraft.client.Minecraft;
@@ -36,8 +35,6 @@ public final class ClientGammaState {
     private static String lastLightSig = "";
     /** 是否已收到过服务端任意一次状态/提示，用于停止握手重试。 */
     private static boolean serverAck;
-    /** 开启了视野外可见提亮的附近片区（服务端每 0.5 秒同步一次变化）。 */
-    private static volatile List<BoostZone> boostZones = Collections.emptyList();
 
     /** 是否正在覆盖原版 gamma（含平滑过渡过程中）。 */
     private static boolean overrideActive;
@@ -54,16 +51,12 @@ public final class ClientGammaState {
     private static String zoneName = "";
     /** 当前是否处于个人伽马固定状态。 */
     private static boolean personalApplied = false;
-    /** 当前目标是否来自视野外可见提亮。 */
-    private static boolean boostApplied = false;
     /** 最近一次确认“覆盖值真的被渲染管线使用”的时间戳（光照贴图重定向或光影叠层绘制时刷新）。 */
     private static volatile long lastVisualAppliedMs = 0L;
     /** 若 OptionInstanceAccessor 因其他模组冲突/驱动问题不可用，则安全禁用本机覆盖（服务端会用夜视兜底）。 */
     private static volatile boolean overrideUnavailable = false;
     /** 上一 tick 的伽马值，用于渲染时按帧插值，避免 20Hz 跳变。 */
     private static float prevTickGamma = 1.0F;
-    /** 每个可见提亮片区的逐 tick 平滑值：[0]=上一 tick，[1]=当前 tick。 */
-    private static final java.util.Map<String, float[]> boostVisualGammas = new java.util.HashMap<>();
     /** 片区内色彩增强目标参数（来自服务端，仅所在片区生效）。 */
     private static volatile float serverColorExposure = 0.0F;
     private static volatile float serverColorContrast = 1.0F;
@@ -151,15 +144,6 @@ public final class ClientGammaState {
         return serverActive && serverAiEnhance;
     }
 
-    public static void setBoostZones(List<BoostZone> zones) {
-        serverAck = true;
-        boostZones = (zones == null || zones.isEmpty()) ? Collections.emptyList() : List.copyOf(zones);
-    }
-
-    public static List<BoostZone> getBoostZones() {
-        return boostZones;
-    }
-
     public static boolean isServerAcked() {
         return serverAck;
     }
@@ -178,23 +162,12 @@ public final class ClientGammaState {
         return System.currentTimeMillis() - lastVisualAppliedMs < 1500L;
     }
 
-    /** 当前镜头视锥内可见、开启了视野外提亮的片区（服务端已按生效优先级排序）。 */
-    private static BoostZone pickVisibleBoost() {
-        for (BoostZone z : boostZones) {
-            if (ClientVisibleZones.isZoneVisible(z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ())) {
-                return z;
-            }
-        }
-        return null;
-    }
-
     /** 客户端每 tick 调用一次（20 次/秒）：推进过渡并在 tick 前后记录插值起点。 */
     public static void tick() {
         float before = currentGamma;
         prevColorMix = colorMix;
         tickInternal();
         prevTickGamma = before;
-        updateBoostVisualGammas();
         updateVirtualLightZones();
         updateColorMix();
     }
@@ -274,16 +247,6 @@ public final class ClientGammaState {
                 sig.append('A').append(z.sig());
             }
         }
-        for (BoostZone b : boostZones) {
-            if (b.lightLevel() > 0 || b.gamma() > 1.001F) {
-                ClientVirtualLight.LightZone z = new ClientVirtualLight.LightZone(b.minX(), b.minY(), b.minZ(),
-                    b.maxX() + 1.0D, b.maxY() + 1.0D, b.maxZ() + 1.0D, b.shape(), b.gamma(), b.lightLevel());
-                if (z.level > 0) {
-                    zones.add(z);
-                    sig.append('B').append(z.sig());
-                }
-            }
-        }
         String s = sig.toString();
         if (!s.equals(lastLightSig)) {
             lastLightSig = s;
@@ -297,51 +260,6 @@ public final class ClientGammaState {
     public static float getRenderGamma(float partialTick) {
         float p = Math.max(0.0F, Math.min(1.0F, partialTick));
         return prevTickGamma + (currentGamma - prevTickGamma) * p;
-    }
-
-    /** 某个可见提亮片区按帧插值后的伽马值（用于光影模式的片区轮廓提亮）。 */
-    public static float getBoostVisualGamma(String zoneId, float partialTick) {
-        float[] pair = boostVisualGammas.get(zoneId);
-        if (pair == null) {
-            return 1.0F;
-        }
-        float p = Math.max(0.0F, Math.min(1.0F, partialTick));
-        return pair[0] + (pair[1] - pair[0]) * p;
-    }
-
-    /** 维护可见提亮片区的平滑伽马：新进入视野的片区从 1.0 淡入到目标伽马。 */
-    private static void updateBoostVisualGammas() {
-        if (GammaClientConfig.DISABLE_MOD.get() || boostZones.isEmpty()) {
-            boostVisualGammas.clear();
-            return;
-        }
-        java.util.Set<String> visible = new java.util.HashSet<>();
-        for (BoostZone z : boostZones) {
-            if (!ClientVisibleZones.isZoneVisible(z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ())) {
-                continue;
-            }
-            visible.add(z.zoneId());
-            float[] pair = boostVisualGammas.get(z.zoneId());
-            if (pair == null) {
-                pair = new float[]{1.0F, 1.0F};
-                boostVisualGammas.put(z.zoneId(), pair);
-            }
-            float target = Math.max(0.0F, z.gamma());
-            if (!z.smooth()) {
-                pair[0] = target;
-                pair[1] = target;
-                continue;
-            }
-            pair[0] = pair[1];
-            float speed = (Float.isFinite(z.smoothSpeed()) && z.smoothSpeed() > 0.0F) ? z.smoothSpeed() : 2.0F;
-            float step = Math.max(0.0005F, speed / 20.0F);
-            if (pair[1] < target) {
-                pair[1] = Math.min(target, pair[1] + step);
-            } else {
-                pair[1] = Math.max(target, pair[1] - step);
-            }
-        }
-        boostVisualGammas.keySet().removeIf(id -> !visible.contains(id));
     }
 
     private static void tickInternal() {
@@ -360,7 +278,6 @@ public final class ClientGammaState {
             smoothTransition = false;
             zoneName = "个人固定";
             personalApplied = true;
-            boostApplied = false;
             writeOverride(g);
             return;
         }
@@ -378,13 +295,12 @@ public final class ClientGammaState {
             writeOverride(currentGamma);
         }
 
-        // 计算期望状态：所在片区 > 视野内开启提亮的片区 > 玩家自己的原版亮度
+        // 计算期望状态：所在片区 > 玩家自己的原版亮度
         boolean wantActive = false;
         float wantGamma = 0.0F;
         boolean wantSmooth = false;
         float wantSpeed = 2.0F;
         String wantName = "";
-        boolean fromBoost = false;
 
         if (serverActive) {
             wantActive = true;
@@ -392,16 +308,6 @@ public final class ClientGammaState {
             wantSmooth = serverSmooth;
             wantSpeed = serverSpeed;
             wantName = serverZoneName;
-        } else {
-            BoostZone b = pickVisibleBoost();
-            if (b != null) {
-                wantActive = true;
-                wantGamma = Math.max(0.0F, b.gamma());
-                wantSmooth = b.smooth();
-                wantSpeed = (Float.isFinite(b.smoothSpeed()) && b.smoothSpeed() > 0.0F) ? b.smoothSpeed() : 2.0F;
-                wantName = b.displayName() + "（视野内）";
-                fromBoost = true;
-            }
         }
 
         if (wantActive) {
@@ -415,13 +321,11 @@ public final class ClientGammaState {
             smoothTransition = wantSmooth;
             smoothSpeed = wantSpeed;
             zoneName = wantName;
-            boostApplied = fromBoost;
             if (!smoothTransition) {
                 currentGamma = targetGamma;
             }
             writeOverride(currentGamma);
         } else {
-            boostApplied = false;
             if (!overrideActive) {
                 targetIsOwn = true;
                 return;
@@ -469,7 +373,6 @@ public final class ClientGammaState {
         targetGamma = 1.0F;
         zoneName = "";
         personalApplied = false;
-        boostApplied = false;
         writeOverride(1.0D);
     }
 
@@ -482,10 +385,8 @@ public final class ClientGammaState {
         serverSpeed = 2.0F;
         serverZoneName = "";
         serverAck = false;
-        boostZones = Collections.emptyList();
         lastVisualAppliedMs = 0L;
         prevTickGamma = 1.0F;
-        boostVisualGammas.clear();
         serverShape = 0;
         serverLightLevel = 0;
         serverMinX = serverMinY = serverMinZ = serverMaxX = serverMaxY = serverMaxZ = 0;
@@ -541,9 +442,6 @@ public final class ClientGammaState {
         if (serverActive) {
             return serverGamma < 0.999F;
         }
-        if (boostApplied) {
-            return targetGamma < 0.999F;
-        }
         return targetIsOwn && currentGamma < 0.999F;
     }
 
@@ -561,14 +459,6 @@ public final class ClientGammaState {
 
     public static boolean isServerActive() {
         return serverActive;
-    }
-
-    public static boolean isBoostActive() {
-        return boostApplied;
-    }
-
-    public static int getBoostZoneCount() {
-        return boostZones.size();
     }
 
     public static float getServerGamma() {

@@ -526,16 +526,6 @@ public final class SelfTest {
         check(GammaManager.isNoSpawnAt(nsData, overworld, 7.5D, 70.5D, 7.5D, 0), "noSpawn enabled on high zone blocks spawn");
         check(!GammaManager.isNoSpawnAt(nsData, overworld, 50.5D, 70.5D, 50.5D, 0), "noSpawn false outside all zones");
 
-        // BoostZonesPayload 往返
-        GammaNetwork.BoostZonesPayload bzp = new GammaNetwork.BoostZonesPayload(java.util.List.of(
-            new GammaNetwork.BoostZone("z1", "大厅 (z1)", 4.5F, true, 3.0F, 2, 1, -1, -64, -1, 10, 319, 10, 7),
-            new GammaNetwork.BoostZone("z2", "塔", 2.0F, false, 2.0F, 0, 2, 0, 60, 0, 5, 70, 5)));
-        buf.clear();
-        GammaNetwork.BoostZonesPayload.STREAM_CODEC.encode(buf, bzp);
-        check(GammaNetwork.BoostZonesPayload.STREAM_CODEC.decode(buf).equals(bzp),
-            "BoostZonesPayload round-trip (2 zones, negative coords + shapes + smooth)");
-        buf.clear();
-
         // 客户端渲染回执与夜视自动兜底判定
         GammaNetwork.GammaAckPayload ack = new GammaNetwork.GammaAckPayload(true, true, false);
         buf.clear();

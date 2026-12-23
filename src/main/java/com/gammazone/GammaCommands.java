@@ -87,9 +87,6 @@ public final class GammaCommands {
                     .then(Commands.literal("leaveannounce")
                         .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "leaveannounce", true)))
                         .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "leaveannounce", false))))
-                    .then(Commands.literal("visibleboost")
-                        .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "visibleboost", true)))
-                        .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "visibleboost", false))))
                     .then(Commands.literal("nospawn")
                         .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "nospawn", true)))
                         .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "nospawn", false))))
@@ -204,7 +201,6 @@ public final class GammaCommands {
             .append(" §7| §r全高 ").append(onOff(r.fullHeight))
             .append(" §7| §r进入提示 ").append(onOff(r.announce))
             .append(" §7| §r离开提示 ").append(onOff(r.leaveAnnounce))
-            .append(" §7| §r视野提亮 ").append(onOff(r.visibleBoost))
             .append(" §7| §r防刷怪 ").append(onOff(r.noSpawn))
             .append(" §7| §r虚拟补光 ").append(r.lightLevel <= 0
                 ? "自动(" + Math.max(1, Math.min(15, Math.round((r.gamma - 1.0F) * 4.0F))) + ")"
@@ -313,7 +309,6 @@ public final class GammaCommands {
             + " §7| §r服务端识别为模组客户端：" + onOff(GammaManager.isModdedClient(sp))
             + " §7| §r通道 gamma_state=" + onOff(GammaManager.hasClientChannel(sp, GammaNetwork.GammaStatePayload.TYPE))
             + " zone_hint=" + onOff(GammaManager.hasClientChannel(sp, GammaNetwork.ZoneHintPayload.TYPE))
-            + " boost_zones=" + onOff(GammaManager.hasClientChannel(sp, GammaNetwork.BoostZonesPayload.TYPE))
             + " §7| §r夜视回退开关=" + onOff(GammaConfig.NIGHT_VISION_FALLBACK.get())
             + " 已施加=" + onOff(GammaManager.isFallbackApplied(sp))
             + " §7| §r所在片区=" + (here == null ? "无" : here.displayName());
@@ -558,10 +553,6 @@ public final class GammaCommands {
             case "leaveannounce" -> {
                 r.leaveAnnounce = on;
                 msg = "片区 " + r.displayName() + " 离开提示文字：" + onOff(on);
-            }
-            case "visibleboost" -> {
-                r.visibleBoost = on;
-                msg = "片区 " + r.displayName() + " 视野外可见时同步提亮：" + onOff(on);
             }
             case "nospawn" -> {
                 r.noSpawn = on;

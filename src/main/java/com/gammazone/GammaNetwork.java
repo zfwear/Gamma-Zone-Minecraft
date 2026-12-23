@@ -24,7 +24,6 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  *   <li>S2C nearby_zones：附近片区线框数据（手持片区道具且有权限时下发）。</li>
  *   <li>S2C zone_list / C2S zone_manage_action：片区管理界面（列表、传送、复制到此、移到此、删除）。</li>
  *   <li>S2C zone_hint：进入/离开提示文字及该片区的提示样式（字体、位置、大小、淡入淡出等）。</li>
- *   <li>S2C boost_zones：开启了“视野外可见提亮”的附近片区列表，客户端根据镜头视锥判断是否可见。</li>
  * </ul>
  */
 public final class GammaNetwork {
@@ -45,7 +44,6 @@ public final class GammaNetwork {
         registrar.playToServer(ZoneManageActionPayload.TYPE, ZoneManageActionPayload.STREAM_CODEC, GammaNetwork::onManageAction);
         registrar.playToClient(ToggleHudPayload.TYPE, ToggleHudPayload.STREAM_CODEC, GammaNetwork::onToggleHud);
         registrar.playToClient(ZoneHintPayload.TYPE, ZoneHintPayload.STREAM_CODEC, GammaNetwork::onZoneHint);
-        registrar.playToClient(BoostZonesPayload.TYPE, BoostZonesPayload.STREAM_CODEC, GammaNetwork::onBoostZones);
         registrar.playToServer(GammaAckPayload.TYPE, GammaAckPayload.STREAM_CODEC, GammaNetwork::onAck);
     }
 
@@ -69,17 +67,6 @@ public final class GammaNetwork {
                 }
             } catch (Throwable ignored) {
                 // 提示处理异常不影响客户端
-            }
-        });
-    }
-
-    private static void onBoostZones(BoostZonesPayload payload, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            try {
-                if (context.flow() == PacketFlow.CLIENTBOUND) {
-                    com.gammazone.client.ClientGammaState.setBoostZones(payload.zones());
-                }
-            } catch (Throwable ignored) {
             }
         });
     }
@@ -527,72 +514,6 @@ public final class GammaNetwork {
 
         @Override
         public Type<NearbyZonesPayload> type() {
-            return TYPE;
-        }
-    }
-
-    /** 开启“视野外可见提亮”的片区（客户端每 tick 用镜头视锥判断是否在视野内）。 */
-    public record BoostZone(String zoneId, String displayName, float gamma, boolean smooth, float smoothSpeed,
-                            int priority, int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
-                            int lightLevel) {
-        public BoostZone(String zoneId, String displayName, float gamma, boolean smooth, float smoothSpeed,
-                         int priority, int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-            this(zoneId, displayName, gamma, smooth, smoothSpeed, priority, shape,
-                minX, minY, minZ, maxX, maxY, maxZ, 0);
-        }
-
-        public static BoostZone from(GammaRegion r) {
-            return new BoostZone(r.id, r.displayName(), r.gamma, r.smooth, r.smoothSpeed, r.priority,
-                r.shape.ordinal(), r.min.getX(), r.min.getY(), r.min.getZ(), r.max.getX(), r.max.getY(), r.max.getZ(),
-                r.lightLevel);
-        }
-    }
-
-    public record BoostZonesPayload(List<BoostZone> zones) implements CustomPacketPayload {
-        public static final int MAX_ZONES = 12;
-        public static final Type<BoostZonesPayload> TYPE =
-            new Type<>(ResourceLocation.fromNamespaceAndPath(GammaZoneMod.MODID, "boost_zones"));
-        public static final StreamCodec<RegistryFriendlyByteBuf, BoostZonesPayload> STREAM_CODEC =
-            new StreamCodec<>() {
-                @Override
-                public BoostZonesPayload decode(RegistryFriendlyByteBuf buf) {
-                    int n = buf.readVarInt();
-                    List<BoostZone> list = new ArrayList<>(Math.min(n, MAX_ZONES));
-                    for (int i = 0; i < n; i++) {
-                        list.add(new BoostZone(buf.readUtf(256), buf.readUtf(512), buf.readFloat(),
-                            buf.readBoolean(), buf.readFloat(), buf.readVarInt(), buf.readVarInt(),
-                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
-                    }
-                    return new BoostZonesPayload(list);
-                }
-
-                @Override
-                public void encode(RegistryFriendlyByteBuf buf, BoostZonesPayload p) {
-                    int n = Math.min(p.zones().size(), MAX_ZONES);
-                    buf.writeVarInt(n);
-                    for (int i = 0; i < n; i++) {
-                        BoostZone z = p.zones().get(i);
-                        buf.writeUtf(z.zoneId() == null ? "" : z.zoneId(), 256);
-                        buf.writeUtf(z.displayName() == null ? "" : z.displayName(), 512);
-                        buf.writeFloat(z.gamma());
-                        buf.writeBoolean(z.smooth());
-                        buf.writeFloat(z.smoothSpeed());
-                        buf.writeVarInt(z.priority());
-                        buf.writeVarInt(z.shape());
-                        buf.writeVarInt(z.minX());
-                        buf.writeVarInt(z.minY());
-                        buf.writeVarInt(z.minZ());
-                        buf.writeVarInt(z.maxX());
-                        buf.writeVarInt(z.maxY());
-                        buf.writeVarInt(z.maxZ());
-                        buf.writeVarInt(z.lightLevel());
-                    }
-                }
-            };
-
-        @Override
-        public Type<BoostZonesPayload> type() {
             return TYPE;
         }
     }

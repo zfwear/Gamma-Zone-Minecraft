@@ -12,8 +12,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
-import com.gammazone.GammaNetwork.BoostZone;
-import com.gammazone.GammaNetwork.BoostZonesPayload;
 import com.gammazone.GammaNetwork.GammaStatePayload;
 import com.gammazone.GammaNetwork.NearbyZonesPayload;
 import com.gammazone.GammaNetwork.PromptStyle;
@@ -84,7 +82,6 @@ public final class GammaManager {
         String lastRegionId;
         boolean lastRegionLeaveAnnounce;
         String lastOverlaySig = "";
-        String lastBoostSig = "";
         boolean fallbackApplied;
         // 客户端渲染回执（用于判断是否需要夜视兜底）
         boolean hasAck;
@@ -104,7 +101,6 @@ public final class GammaManager {
         if (++overlayTimer >= OVERLAY_INTERVAL_TICKS) {
             overlayTimer = 0;
             sendZoneOverlays(server);
-            sendBoostZones(server);
         }
     }
 
@@ -168,7 +164,6 @@ public final class GammaManager {
         if (first) {
             LOGGER.info("[gammazone] 模组客户端握手成功: {}", player.getGameProfile().getName());
             st.lastOverlaySig = "";
-            st.lastBoostSig = "";
         }
         evaluate(player, true);
     }
@@ -411,9 +406,6 @@ public final class GammaManager {
         // 统一夜视兜底：未装模组客户端照旧；已装模组客户端只有在确认渲染生效后才不兜底，
         // 若客户端渲染链路静默失效（截图里没变化 / 光影叠层没跑 / 光照贴图没走到覆盖值），超时后自动补夜视提亮。
         GammaRegion fallbackRegion = region;
-        if (fallbackRegion == null) {
-            fallbackRegion = bestVisibleBoostForFallback(player, data, dim);
-        }
         boolean wantFallback = false;
         if (fallbackRegion != null && GammaConfig.NIGHT_VISION_FALLBACK.get()) {
             if (modded) {
@@ -462,35 +454,6 @@ public final class GammaManager {
             st.lastRegionId = regionId;
             st.lastRegionLeaveAnnounce = region != null && region.leaveAnnounce;
         }
-    }
-
-    /** 未装模组客户端的回退：在片区内或打开了视野外提亮的片区进入近似视野时返回该片区。 */
-    private static GammaRegion bestVisibleBoostForFallback(ServerPlayer player, GammaZoneData data, ResourceLocation dim) {
-        if (!GammaConfig.NIGHT_VISION_FALLBACK.get()) {
-            return null;
-        }
-        double range = boostRange(player.getServer());
-        GammaRegion best = null;
-        for (GammaRegion r : data.inDimension(dim)) {
-            if (!r.visibleBoost || isFilteredOut(r)) {
-                continue;
-            }
-            if (best != null && GammaZoneData.EFFECTIVE_ORDER.compare(r, best) >= 0) {
-                continue;
-            }
-            if (approxLookingAt(player, r, range)) {
-                best = r;
-            }
-        }
-        return best;
-    }
-
-    /** 视野外提亮的服务端最大下发距离：取服务端视距（至少 64 格）。 */
-    public static double boostRange(MinecraftServer server) {
-        if (server == null) {
-            return 64.0D;
-        }
-        return Math.max(64.0D, server.getPlayerList().getViewDistance() * 16.0D);
     }
 
     /** 服务端近似视野判断（用于未装模组客户端的夜视回退）：距离在范围内且片区角点/中心落在视锥锥角内。 */
@@ -603,48 +566,6 @@ public final class GammaManager {
                 st.lastOverlaySig = sigStr;
                 if (st.sentOnce) {
                     PacketDistributor.sendToPlayer(sp, new NearbyZonesPayload(boxes));
-                }
-            }
-        }
-    }
-
-    /** 向模组客户端同步“开启了视野外可见提亮”的附近片区列表（客户端再用镜头视锥判断是否可见）。 */
-    private static void sendBoostZones(MinecraftServer server) {
-        GammaZoneData data = GammaZoneData.get(server);
-        double maxRange = boostRange(server);
-        for (ServerPlayer sp : server.getPlayerList().getPlayers()) {
-            UUID id = sp.getUUID();
-            PlayerState st = STATES.computeIfAbsent(id, k -> new PlayerState());
-            List<BoostZone> list = new ArrayList<>();
-            boolean canReceive = hasClientChannel(sp, BoostZonesPayload.TYPE);
-            if (canReceive) {
-                ResourceLocation dim = sp.level().dimension().location();
-                List<GammaRegion> zones = data.inDimension(dim);
-                zones.sort(GammaZoneData.EFFECTIVE_ORDER);
-                for (GammaRegion r : zones) {
-                    if (list.size() >= BoostZonesPayload.MAX_ZONES) {
-                        break;
-                    }
-                    if (!r.visibleBoost || isFilteredOut(r)) {
-                        continue;
-                    }
-                    if (r.distanceTo(sp.position()) <= maxRange) {
-                        list.add(BoostZone.from(r));
-                    }
-                }
-            }
-            StringBuilder sig = new StringBuilder();
-            for (BoostZone z : list) {
-                sig.append(z.zoneId()).append('|').append(z.gamma()).append('|').append(z.smooth())
-                    .append('|').append(z.smoothSpeed()).append('|').append(z.priority()).append('|').append(z.shape())
-                    .append('|').append(z.minX()).append(',').append(z.minY()).append(',').append(z.minZ())
-                    .append(',').append(z.maxX()).append(',').append(z.maxY()).append(',').append(z.maxZ()).append(';');
-            }
-            String sigStr = sig.toString();
-            if (!sigStr.equals(st.lastBoostSig)) {
-                st.lastBoostSig = sigStr;
-                if (canReceive) {
-                    PacketDistributor.sendToPlayer(sp, new BoostZonesPayload(list));
                 }
             }
         }
@@ -791,13 +712,6 @@ public final class GammaManager {
                 boolean v = value >= 0.5D;
                 if (region.leaveAnnounce != v) {
                     region.leaveAnnounce = v;
-                    changed = true;
-                }
-            }
-            case "visible_boost" -> {
-                boolean v = value >= 0.5D;
-                if (region.visibleBoost != v) {
-                    region.visibleBoost = v;
                     changed = true;
                 }
             }

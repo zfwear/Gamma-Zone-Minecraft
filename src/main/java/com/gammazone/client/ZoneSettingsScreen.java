@@ -100,7 +100,6 @@ public class ZoneSettingsScreen extends Screen {
     private boolean fullHeight;
     private boolean announce;
     private boolean leaveAnnounce;
-    private boolean visibleBoost;
     private boolean noSpawn;
     private int lightLevel;
     private float colorExposure = 0.0F;
@@ -164,7 +163,6 @@ public class ZoneSettingsScreen extends Screen {
         this.fullHeight = p.fullHeight();
         this.announce = p.announce();
         this.leaveAnnounce = p.leaveAnnounce();
-        this.visibleBoost = p.visibleBoost();
         this.noSpawn = p.noSpawn();
         this.lightLevel = p.lightLevel();
         this.colorExposure = p.colorExposure();
@@ -341,15 +339,8 @@ public class ZoneSettingsScreen extends Screen {
                 }));
         y += ROW_STEP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
-            .withInitialValue(this.visibleBoost)
-            .create(left, y, half, ROW_H, Component.literal("视野外提亮"),
-                (button, value) -> {
-                    this.visibleBoost = value;
-                    sendSetting("visible_boost", value ? 1.0D : 0.0D, "");
-                }));
-        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.noSpawn)
-            .create(left + half + 6, y, half, ROW_H, Component.literal("防刷怪(管理员)"),
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("防刷怪(管理员)"),
                 (button, value) -> {
                     this.noSpawn = value;
                     sendSetting("no_spawn", value ? 1.0D : 0.0D, "");
