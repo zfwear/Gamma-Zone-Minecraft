@@ -34,9 +34,12 @@ import net.neoforged.neoforge.network.PacketDistributor;
 public class ZoneSettingsScreen extends Screen {
     private static final int WIDGET_WIDTH = 230;
     private static final int ROW_H = 18;
-    private static final int ROW_STEP = 20;
+    private static final int ROW_STEP = 19;
+    private static final int GROUP_GAP = 4;
+    private static final int BASE_CONTENT_H = 10 * ROW_STEP + 2 * GROUP_GAP;
+    private static final int STYLE_CONTENT_H = 11 * ROW_STEP + 3 * GROUP_GAP;
     private static final int HEADER_H = 46;
-    private static final int CONTENT_HEIGHT = 330;
+    private static final int CONTENT_HEIGHT = 306;
     private static final int COLOR_TITLE = 0xFFFFFFFF;
     private static final int COLOR_TEXT = 0xFFD8D8D8;
     private static final int COLOR_GOLD = 0xFFFFE08A;
@@ -226,8 +229,8 @@ public class ZoneSettingsScreen extends Screen {
         } else {
             initStylePage(left, rowY);
         }
-        // 底部导航行 + 完成
-        int navY = rowY + ROW_STEP * 11;
+        int contentH = this.page == 0 ? BASE_CONTENT_H : STYLE_CONTENT_H;
+        int navY = rowY + contentH + 6;
         int half = (WIDGET_WIDTH - 6) / 2;
         this.addRenderableWidget(Button.builder(
                 Component.literal(this.page == 0 ? "提示样式设置 >" : "< 基础设置"),
@@ -239,95 +242,89 @@ public class ZoneSettingsScreen extends Screen {
         this.addRenderableWidget(Button.builder(Component.literal("预览提示"), b -> previewPrompt())
             .bounds(left + half + 6, navY, half, ROW_H).build());
         this.addRenderableWidget(Button.builder(Component.literal("完成"), b -> this.onClose())
-            .bounds(left, navY + ROW_STEP, WIDGET_WIDTH, ROW_H).build());
+            .bounds(left, navY + ROW_STEP + 4, WIDGET_WIDTH, ROW_H).build());
     }
 
     private void initBasePage(int left, int rowY) {
+        int y = rowY;
+        int half = (WIDGET_WIDTH - 6) / 2;
+
+        // 片区规则
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.smooth)
-            .create(left, rowY, WIDGET_WIDTH, ROW_H, Component.literal("平滑过渡"),
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("平滑过渡"),
                 (button, value) -> {
                     this.smooth = value;
                     sendSetting("smooth", value ? 1.0D : 0.0D, "");
                 }));
-
-        addSlider("speed", left, rowY + ROW_STEP, this.smoothSpeed,
+        y += ROW_STEP;
+        addSlider("speed", left, y, this.smoothSpeed,
             GammaConfig.MIN_SMOOTH_SPEED, GammaConfig.MAX_SMOOTH_SPEED, 0.1D,
             v -> {
                 this.smoothSpeed = v.floatValue();
                 sendSetting("speed", v, "");
             },
             v -> Component.literal("平滑过渡速率：" + GammaManager.formatGamma((float) v) + " /秒"));
-
+        y += ROW_STEP;
+        this.addRenderableWidget(CycleButton.builder((ShapeOpt s) -> Component.literal(s.label))
+            .withValues(ShapeOpt.values())
+            .withInitialValue(ShapeOpt.byOrdinal(this.shapeOrdinal))
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("片区形状"),
+                (button, value) -> {
+                    this.shapeOrdinal = value.ordinal();
+                    sendSetting("shape", value.ordinal(), "");
+                }));
+        y += ROW_STEP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.fullHeight)
-            .create(left, rowY + ROW_STEP * 2, WIDGET_WIDTH, ROW_H, Component.literal("选取 XZ 矩形全部高度"),
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("选取 XZ 矩形全部高度"),
                 (button, value) -> {
                     this.fullHeight = value;
                     sendSetting("full_height", value ? 1.0D : 0.0D, "");
                 }));
 
-        this.addRenderableWidget(CycleButton.builder((ShapeOpt s) -> Component.literal(s.label))
-            .withValues(ShapeOpt.values())
-            .withInitialValue(ShapeOpt.byOrdinal(this.shapeOrdinal))
-            .create(left, rowY + ROW_STEP * 3, WIDGET_WIDTH, ROW_H, Component.literal("片区形状"),
-                (button, value) -> {
-                    this.shapeOrdinal = value.ordinal();
-                    sendSetting("shape", value.ordinal(), "");
-                }));
-
+        // 提示、提亮与防刷怪
+        y += ROW_STEP + GROUP_GAP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.announce)
-            .create(left, rowY + ROW_STEP * 4, WIDGET_WIDTH, ROW_H, Component.literal("进入片区提示文字"),
+            .create(left, y, half, ROW_H, Component.literal("进入提示"),
                 (button, value) -> {
                     this.announce = value;
                     sendSetting("announce", value ? 1.0D : 0.0D, "");
                 }));
-
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.leaveAnnounce)
-            .create(left, rowY + ROW_STEP * 5, WIDGET_WIDTH, ROW_H, Component.literal("离开片区提示文字"),
+            .create(left + half + 6, y, half, ROW_H, Component.literal("离开提示"),
                 (button, value) -> {
                     this.leaveAnnounce = value;
                     sendSetting("leave_announce", value ? 1.0D : 0.0D, "");
                 }));
-
+        y += ROW_STEP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.visibleBoost)
-            .create(left, rowY + ROW_STEP * 6, WIDGET_WIDTH, ROW_H, Component.literal("视野外可见时同步提亮"),
+            .create(left, y, half, ROW_H, Component.literal("视野外提亮"),
                 (button, value) -> {
                     this.visibleBoost = value;
                     sendSetting("visible_boost", value ? 1.0D : 0.0D, "");
                 }));
-
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.noSpawn)
-            .create(left, rowY + ROW_STEP * 7, WIDGET_WIDTH, ROW_H, Component.literal("防刷怪（仅管理员可改）"),
+            .create(left + half + 6, y, half, ROW_H, Component.literal("防刷怪(管理员)"),
                 (button, value) -> {
                     this.noSpawn = value;
                     sendSetting("no_spawn", value ? 1.0D : 0.0D, "");
                 }));
-
-        this.enterTextBox = new EditBox(this.font, left, rowY + ROW_STEP * 8 + 1, 150, ROW_H - 2, Component.literal("进入提示文字"));
+        y += ROW_STEP;
+        this.enterTextBox = new EditBox(this.font, left, y + 1, 150, ROW_H - 2, Component.literal("进入提示文字"));
         this.enterTextBox.setMaxLength(64);
         this.enterTextBox.setValue(this.enterText);
         this.enterTextBox.setHint(Component.literal("自定义进入提示，支持 & 颜色代码"));
         this.addRenderableWidget(this.enterTextBox);
         this.addRenderableWidget(Button.builder(Component.literal("保存文字"), button ->
                 sendSetting("enter_text", 0.0D, this.enterTextBox.getValue()))
-            .bounds(left + 154, rowY + ROW_STEP * 8, 76, ROW_H).build());
-
-        int half = (WIDGET_WIDTH - 6) / 2;
-        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
-            .withInitialValue(GammaClientConfig.SHOW_HUD.get())
-            .create(left, rowY + ROW_STEP * 9, half, ROW_H, Component.literal("状态显示"),
-                (button, value) -> GammaClientConfig.setShowHud(value)));
-        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
-            .withInitialValue(GammaClientConfig.SHOW_BOUNDARIES.get())
-            .create(left + half + 6, rowY + ROW_STEP * 9, half, ROW_H, Component.literal("边界显示"),
-                (button, value) -> GammaClientConfig.setShowBoundaries(value)));
-
-        addSlider("light_level", left, rowY + ROW_STEP * 10, this.lightLevel,
+            .bounds(left + 154, y, 76, ROW_H).build());
+        y += ROW_STEP;
+        addSlider("light_level", left, y, this.lightLevel,
             0.0D, 15.0D, 1.0D,
             v -> {
                 this.lightLevel = (int) Math.round(v);
@@ -335,16 +332,36 @@ public class ZoneSettingsScreen extends Screen {
             },
             v -> {
                 int iv = (int) Math.round(v);
-                return Component.literal(iv <= 0 ? "虚拟补光等级：自动（按伽马换算）" : "虚拟补光等级：" + iv + "（方块光）");
+                return Component.literal(iv <= 0 ? "虚拟补光：自动（按伽马）" : "虚拟补光：等级 " + iv);
             });
+
+        // 本机显示
+        y += ROW_STEP + GROUP_GAP;
+        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
+            .withInitialValue(GammaClientConfig.SHOW_HUD.get())
+            .create(left, y, half, ROW_H, Component.literal("状态显示"),
+                (button, value) -> GammaClientConfig.setShowHud(value)));
+        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
+            .withInitialValue(GammaClientConfig.SHOW_BOUNDARIES.get())
+            .create(left + half + 6, y, half, ROW_H, Component.literal("边界显示"),
+                (button, value) -> GammaClientConfig.setShowBoundaries(value)));
+        y += ROW_STEP;
+        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
+            .withInitialValue(GammaClientConfig.NON_SHADER_LIGHT_MODE.get())
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("非光影亮度模式"),
+                (button, value) -> GammaClientConfig.setNonShaderLightMode(value)));
     }
 
     private void initStylePage(int left, int rowY) {
+        int y = rowY;
+        int half = (WIDGET_WIDTH - 6) / 2;
         FontPreset preset = FontPreset.fromId(this.enterFont);
+
+        // 字体
         this.fontPresetButton = CycleButton.builder((FontPreset f) -> Component.literal(f.label))
             .withValues(FontPreset.values())
             .withInitialValue(preset)
-            .create(left, rowY, WIDGET_WIDTH, ROW_H, Component.literal("进入提示字体"),
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("进入提示字体"),
                 (button, value) -> {
                     if (value == FontPreset.CUSTOM) {
                         String id = GammaRegion.normalizeFontId(this.fontIdBox == null ? "" : this.fontIdBox.getValue());
@@ -361,8 +378,8 @@ public class ZoneSettingsScreen extends Screen {
                     }
                 });
         this.addRenderableWidget(this.fontPresetButton);
-
-        this.fontIdBox = new EditBox(this.font, left, rowY + ROW_STEP + 1, 150, ROW_H - 2, Component.literal("自定义字体 ID"));
+        y += ROW_STEP;
+        this.fontIdBox = new EditBox(this.font, left, y + 1, 150, ROW_H - 2, Component.literal("自定义字体 ID"));
         this.fontIdBox.setMaxLength(128);
         this.fontIdBox.setValue(this.enterFont.isEmpty() ? "" : this.enterFont);
         this.fontIdBox.setHint(Component.literal("命名空间:字体名，如 server_pack:my_font"));
@@ -382,34 +399,36 @@ public class ZoneSettingsScreen extends Screen {
                 }
                 sendSetting("enter_font", 0.0D, id);
             })
-            .bounds(left + 154, rowY + ROW_STEP, 76, ROW_H).build());
+            .bounds(left + 154, y, 76, ROW_H).build());
 
+        // 位置与大小
+        y += ROW_STEP + GROUP_GAP;
         this.addRenderableWidget(CycleButton.builder((GammaRegion.PromptAnchor a) -> Component.literal(a.label))
             .withValues(GammaRegion.PromptAnchor.values())
             .withInitialValue(GammaRegion.PromptAnchor.byOrdinal(this.enterAnchor))
-            .create(left, rowY + ROW_STEP * 2, WIDGET_WIDTH, ROW_H, Component.literal("屏幕位置"),
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("屏幕位置"),
                 (button, value) -> {
                     this.enterAnchor = value.ordinal();
                     sendSetting("enter_anchor", value.ordinal(), "");
                 }));
-
-        addSlider("enter_offset_x", left, rowY + ROW_STEP * 3, this.enterOffsetX,
+        y += ROW_STEP;
+        addSlider("enter_offset_x", left, y, this.enterOffsetX,
             -GammaRegion.ENTER_OFFSET_LIMIT, GammaRegion.ENTER_OFFSET_LIMIT, 1.0D,
             v -> {
                 this.enterOffsetX = (int) Math.round(v);
                 sendSetting("enter_offset_x", this.enterOffsetX, "");
             },
             v -> Component.literal("水平偏移：" + ((int) Math.round(v)) + " 像素"));
-
-        addSlider("enter_offset_y", left, rowY + ROW_STEP * 4, this.enterOffsetY,
+        y += ROW_STEP;
+        addSlider("enter_offset_y", left, y, this.enterOffsetY,
             -GammaRegion.ENTER_OFFSET_LIMIT, GammaRegion.ENTER_OFFSET_LIMIT, 1.0D,
             v -> {
                 this.enterOffsetY = (int) Math.round(v);
                 sendSetting("enter_offset_y", this.enterOffsetY, "");
             },
             v -> Component.literal("垂直偏移：" + ((int) Math.round(v)) + " 像素"));
-
-        addSlider("enter_scale", left, rowY + ROW_STEP * 5, this.enterScale,
+        y += ROW_STEP;
+        addSlider("enter_scale", left, y, this.enterScale,
             GammaRegion.ENTER_SCALE_MIN, GammaRegion.ENTER_SCALE_MAX, 0.05D,
             v -> {
                 this.enterScale = v.floatValue();
@@ -417,54 +436,57 @@ public class ZoneSettingsScreen extends Screen {
             },
             v -> Component.literal("大小缩放：" + GammaManager.formatGamma((float) v) + " 倍"));
 
-        int half = (WIDGET_WIDTH - 6) / 2;
+        // 文字样式
+        y += ROW_STEP + GROUP_GAP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.enterBold)
-            .create(left, rowY + ROW_STEP * 6, half, ROW_H, Component.literal("粗体"),
+            .create(left, y, half, ROW_H, Component.literal("粗体"),
                 (button, value) -> {
                     this.enterBold = value;
                     sendSetting("enter_bold", value ? 1.0D : 0.0D, "");
                 }));
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.enterItalic)
-            .create(left + half + 6, rowY + ROW_STEP * 6, half, ROW_H, Component.literal("斜体"),
+            .create(left + half + 6, y, half, ROW_H, Component.literal("斜体"),
                 (button, value) -> {
                     this.enterItalic = value;
                     sendSetting("enter_italic", value ? 1.0D : 0.0D, "");
                 }));
-
+        y += ROW_STEP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.enterShadow)
-            .create(left, rowY + ROW_STEP * 7, half, ROW_H, Component.literal("阴影"),
+            .create(left, y, half, ROW_H, Component.literal("阴影"),
                 (button, value) -> {
                     this.enterShadow = value;
                     sendSetting("enter_shadow", value ? 1.0D : 0.0D, "");
                 }));
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(this.enterBackground)
-            .create(left + half + 6, rowY + ROW_STEP * 7, half, ROW_H, Component.literal("背景条"),
+            .create(left + half + 6, y, half, ROW_H, Component.literal("背景条"),
                 (button, value) -> {
                     this.enterBackground = value;
                     sendSetting("enter_background", value ? 1.0D : 0.0D, "");
                 }));
 
-        addSlider("enter_fade_in", left, rowY + ROW_STEP * 8, this.enterFadeIn,
+        // 动画
+        y += ROW_STEP + GROUP_GAP;
+        addSlider("enter_fade_in", left, y, this.enterFadeIn,
             0.0D, GammaRegion.ENTER_FADE_MAX, 0.05D,
             v -> {
                 this.enterFadeIn = v.floatValue();
                 sendSetting("enter_fade_in", v, "");
             },
             v -> Component.literal("淡入时长：" + GammaManager.formatGamma((float) v) + " 秒"));
-
-        addSlider("enter_stay", left, rowY + ROW_STEP * 9, this.enterStay,
+        y += ROW_STEP;
+        addSlider("enter_stay", left, y, this.enterStay,
             GammaRegion.ENTER_STAY_MIN, GammaRegion.ENTER_STAY_MAX, 0.25D,
             v -> {
                 this.enterStay = v.floatValue();
                 sendSetting("enter_stay", v, "");
             },
             v -> Component.literal("停留时长：" + GammaManager.formatGamma((float) v) + " 秒"));
-
-        addSlider("enter_fade_out", left, rowY + ROW_STEP * 10, this.enterFadeOut,
+        y += ROW_STEP;
+        addSlider("enter_fade_out", left, y, this.enterFadeOut,
             0.0D, GammaRegion.ENTER_FADE_MAX, 0.05D,
             v -> {
                 this.enterFadeOut = v.floatValue();

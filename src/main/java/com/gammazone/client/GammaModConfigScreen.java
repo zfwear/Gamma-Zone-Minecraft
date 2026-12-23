@@ -24,10 +24,10 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  */
 public class GammaModConfigScreen extends Screen {
     private static final int COL_W = 176;
-    private static final int COL_GAP = 10;
+    private static final int COL_GAP = 12;
     private static final int ROW_H = 20;
-    private static final int ROW_STEP = 22;
-    private static final int ROW_COUNT = 8;
+    private static final int ROW_STEP = 21;
+    private static final int GROUP_GAP = 5;
     private static final int COLOR_TITLE = 0xFFFFFFFF;
     private static final int COLOR_COLUMN = 0xFFFFE08A;
     private static final int COLOR_MUTED = 0xFFA8A8A8;
@@ -43,7 +43,7 @@ public class GammaModConfigScreen extends Screen {
     }
 
     private static int topOf(int screenHeight) {
-        return Math.max(2, (screenHeight - 250) / 2);
+        return Math.max(2, (screenHeight - 224) / 2);
     }
 
     @Override
@@ -51,88 +51,89 @@ public class GammaModConfigScreen extends Screen {
         int left = this.width / 2 - (COL_W * 2 + COL_GAP) / 2;
         int right = left + COL_W + COL_GAP;
         int top = topOf(this.height);
-        int rowY = top + 28;
+        int rowY = top + 30;
+        int half = (COL_W - 6) / 2;
 
         // ---------------- 左列：本机设置 ----------------
-        // 总开关：打开后本机完全不受模组影响（不覆盖伽马、不显示提示/边界/HUD/个人固定）
+        int ly = rowY;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.DISABLE_MOD.get())
-            .create(left, rowY, COL_W, ROW_H, Component.literal("禁用整个模组效果"),
+            .create(left, ly, COL_W, ROW_H, Component.literal("禁用整个模组效果"),
                 (button, value) -> {
                     GammaClientConfig.setDisableMod(value);
                     if (!value) {
                         ClientEvents.resendHello();
                     }
                 }));
-
+        ly += ROW_STEP + GROUP_GAP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.SHOW_HUD.get())
-            .create(left, rowY + ROW_STEP, COL_W, ROW_H, Component.literal("状态显示"),
+            .create(left, ly, half, ROW_H, Component.literal("状态显示"),
                 (button, value) -> GammaClientConfig.setShowHud(value)));
-
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.SHOW_BOUNDARIES.get())
-            .create(left, rowY + ROW_STEP * 2, COL_W, ROW_H, Component.literal("边界显示"),
+            .create(left + half + 6, ly, half, ROW_H, Component.literal("边界显示"),
                 (button, value) -> GammaClientConfig.setShowBoundaries(value)));
-
+        ly += ROW_STEP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.NON_SHADER_LIGHT_MODE.get())
-            .create(left, rowY + ROW_STEP * 3, COL_W, ROW_H, Component.literal("非光影亮度模式"),
+            .create(left, ly, COL_W, ROW_H, Component.literal("非光影亮度模式"),
                 (button, value) -> GammaClientConfig.setNonShaderLightMode(value)));
-
+        ly += ROW_STEP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.SHOW_ENTRY_MESSAGES.get())
-            .create(left, rowY + ROW_STEP * 4, COL_W, ROW_H, Component.literal("进入提示文字"),
+            .create(left, ly, half, ROW_H, Component.literal("进入提示"),
                 (button, value) -> GammaClientConfig.setShowEntryMessages(value)));
-
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.SHOW_LEAVE_MESSAGES.get())
-            .create(left, rowY + ROW_STEP * 5, COL_W, ROW_H, Component.literal("离开提示文字"),
+            .create(left + half + 6, ly, half, ROW_H, Component.literal("离开提示"),
                 (button, value) -> GammaClientConfig.setShowLeaveMessages(value)));
-
+        ly += ROW_STEP + GROUP_GAP;
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.PERSONAL_GAMMA_ENABLED.get())
-            .create(left, rowY + ROW_STEP * 6, COL_W, ROW_H, Component.literal("个人伽马固定"),
+            .create(left, ly, COL_W, ROW_H, Component.literal("个人伽马固定"),
                 (button, value) -> GammaClientConfig.setPersonalGammaEnabled(value)));
-
-        this.addRenderableWidget(new CfgSlider(left, rowY + ROW_STEP * 7, COL_W, ROW_H,
+        ly += ROW_STEP;
+        this.addRenderableWidget(new CfgSlider(left, ly, COL_W, ROW_H,
             GammaClientConfig.PERSONAL_GAMMA.get(), 0.0D, 20.0D, 0.5D,
             GammaClientConfig::setPersonalGamma, GammaClientConfig.SPEC,
             v -> Component.literal("个人伽马值：" + GammaManager.formatGamma(v.floatValue()))));
+        int leftBottom = ly + ROW_H;
 
         // ---------------- 右列：服务端规则 ----------------
-        this.addRenderableWidget(new CfgSlider(right, rowY, COL_W, ROW_H,
+        int ry = rowY;
+        this.addRenderableWidget(new CfgSlider(right, ry, COL_W, ROW_H,
             GammaConfig.MIN_ZONE_VOLUME.get(), 0.0D, 10000.0D, 100.0D,
             v -> {
                 GammaConfig.MIN_ZONE_VOLUME.set((int) Math.round(v));
             }, GammaConfig.SPEC,
             v -> {
                 int iv = (int) Math.round(v);
-                return Component.literal(iv <= 0 ? "过滤小片区：关" : "过滤小片区：小于 " + iv + " 格³");
+                return Component.literal(iv <= 0 ? "过滤小片区：关" : "过滤小片区：< " + iv + " 格³");
             }));
-
-        this.addRenderableWidget(new CfgSlider(right, rowY + ROW_STEP, COL_W, ROW_H,
+        ry += ROW_STEP;
+        this.addRenderableWidget(new CfgSlider(right, ry, COL_W, ROW_H,
             GammaConfig.NON_ADMIN_MAX_X.get(), 0.0D, 512.0D, 1.0D,
             v -> {
                 GammaConfig.NON_ADMIN_MAX_X.set((int) Math.round(v));
             }, GammaConfig.SPEC,
             v -> nonAdminLabel("X", (int) Math.round(v))));
-
-        this.addRenderableWidget(new CfgSlider(right, rowY + ROW_STEP * 2, COL_W, ROW_H,
+        ry += ROW_STEP;
+        this.addRenderableWidget(new CfgSlider(right, ry, COL_W, ROW_H,
             GammaConfig.NON_ADMIN_MAX_Y.get(), 0.0D, 512.0D, 1.0D,
             v -> {
                 GammaConfig.NON_ADMIN_MAX_Y.set((int) Math.round(v));
             }, GammaConfig.SPEC,
             v -> nonAdminLabel("Y", (int) Math.round(v))));
-
-        this.addRenderableWidget(new CfgSlider(right, rowY + ROW_STEP * 3, COL_W, ROW_H,
+        ry += ROW_STEP;
+        this.addRenderableWidget(new CfgSlider(right, ry, COL_W, ROW_H,
             GammaConfig.NON_ADMIN_MAX_Z.get(), 0.0D, 512.0D, 1.0D,
             v -> {
                 GammaConfig.NON_ADMIN_MAX_Z.set((int) Math.round(v));
             }, GammaConfig.SPEC,
             v -> nonAdminLabel("Z", (int) Math.round(v))));
-
-        this.addRenderableWidget(new CfgSlider(right, rowY + ROW_STEP * 4, COL_W, ROW_H,
+        ry += ROW_STEP;
+        this.addRenderableWidget(new CfgSlider(right, ry, COL_W, ROW_H,
             GammaConfig.REQUIRED_PERMISSION_LEVEL.get(), 0.0D, 4.0D, 1.0D,
             v -> {
                 GammaConfig.REQUIRED_PERMISSION_LEVEL.set((int) Math.round(v));
@@ -141,22 +142,20 @@ public class GammaModConfigScreen extends Screen {
                 int iv = (int) Math.round(v);
                 return Component.literal("管理权限等级：" + iv + (iv <= 0 ? "（所有人）" : ""));
             }));
+        int rightBottom = ry + ROW_H;
 
-        int doneY = rowY + ROW_STEP * ROW_COUNT + 8;
+        int doneY = Math.max(leftBottom, rightBottom) + 14;
         this.addRenderableWidget(Button.builder(Component.literal("完成"), button -> this.onClose())
             .bounds(this.width / 2 - 60, doneY, 120, ROW_H).build());
     }
 
     private static Component nonAdminLabel(String axis, int value) {
-        String suffix;
         if (value <= 0) {
-            suffix = "禁止";
-        } else {
-            boolean allSet = GammaConfig.NON_ADMIN_MAX_X.get() > 0 && GammaConfig.NON_ADMIN_MAX_Y.get() > 0
-                && GammaConfig.NON_ADMIN_MAX_Z.get() > 0;
-            suffix = allSet ? String.valueOf(value) : value + "（需 X/Y/Z 都大于 0）";
+            return Component.literal("非管理员最大 " + axis + "：禁止");
         }
-        return Component.literal("非管理员最大 " + axis + "：" + suffix);
+        boolean allSet = GammaConfig.NON_ADMIN_MAX_X.get() > 0 && GammaConfig.NON_ADMIN_MAX_Y.get() > 0
+            && GammaConfig.NON_ADMIN_MAX_Z.get() > 0;
+        return Component.literal("非管理员最大 " + axis + "：" + value + (allSet ? "" : "（未开放）"));
     }
 
     @Override
@@ -166,23 +165,11 @@ public class GammaModConfigScreen extends Screen {
         int right = left + COL_W + COL_GAP;
         int top = topOf(this.height);
         graphics.drawCenteredString(this.font, this.title, this.width / 2, top, COLOR_TITLE);
-        graphics.drawCenteredString(this.font, Component.literal("本机显示与个人设置"), left + COL_W / 2, top + 13, COLOR_COLUMN);
+        graphics.drawCenteredString(this.font, Component.literal("本机设置（仅自己）"), left + COL_W / 2, top + 13, COLOR_COLUMN);
         graphics.drawCenteredString(this.font, Component.literal("服务端规则（管理员）"), right + COL_W / 2, top + 13, COLOR_COLUMN);
-        int hintY = top + 28 + ROW_STEP * ROW_COUNT + 8 + ROW_H + 4;
-        graphics.drawCenteredString(this.font, Component.literal("左列只影响本机；右列写入 gammazone-common.toml（单人即改即生效，多人以服务器配置为准）"),
+        int hintY = top + 30 + 6 * ROW_STEP + 2 * GROUP_GAP + ROW_H + 14 + ROW_H + 8;
+        graphics.drawCenteredString(this.font, Component.literal("左列只影响本机；右列写入 gammazone-common.toml（多人服务器以服务器为准）"),
             this.width / 2, hintY, COLOR_MUTED);
-    }
-
-    @Override
-    public boolean isPauseScreen() {
-        return false;
-    }
-
-    @Override
-    public void onClose() {
-        if (this.minecraft != null) {
-            this.minecraft.setScreen(this.parent);
-        }
     }
 
     /** 通用配置滑块：按步进取值，拖动/松手即写入对应配置并保存。 */
