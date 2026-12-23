@@ -79,9 +79,10 @@ public final class ClientEvents {
                     helloInFlight = sendHello(mc.getConnection());
                 }
             }
-            // 每 0.5 秒向服务端回报渲染回执：服务端据此判断是否需要用隐藏夜视兜底提亮
+            // 每 0.5 秒刷新一次光影包检测缓存 + 向服务端回报渲染回执
             if (++ackTimer >= ACK_INTERVAL_TICKS) {
                 ackTimer = 0;
+                ShaderCompat.refresh();
                 ClientPacketListener conn = mc.getConnection();
                 if (conn instanceof ICommonPacketListener ext && ext.hasChannel(GammaNetwork.GammaAckPayload.TYPE)) {
                     PacketDistributor.sendToServer(new GammaNetwork.GammaAckPayload(

@@ -105,7 +105,11 @@ public final class ClientGammaState {
 
     /** 客户端渲染管线真的使用了覆盖伽马值时调用（由 LightTextureMixin / ShaderBrightnessOverlay 调用）。 */
     public static void markVisualApplied() {
-        lastVisualAppliedMs = System.currentTimeMillis();
+        long now = System.currentTimeMillis();
+        // 每帧都会调用，节流到最多每 250 毫秒写一次，避免无意义的时间戳写入
+        if (now - lastVisualAppliedMs >= 250L) {
+            lastVisualAppliedMs = now;
+        }
     }
 
     /** 最近 1.5 秒内覆盖值是否真的渲染生效过（用于向服务端回报，决定是否需要夜视兜底）。 */
