@@ -39,12 +39,13 @@ vec3 applyGamma(vec3 c, float gamma) {
         // 提亮：只抬升暗部与中低亮度，高光区域几乎不变（按亮度比例缩放保持色相）
         // - 夜晚：暗部和中暗部变清晰，但纯黑/近黑保持黑，不会整屏发灰起雾
         // - 白天：高光只抬升很少，不会过曝刺眼
-        float s = clamp((gamma - 1.0) * 0.35, 0.0, 1.6);
+        float s = clamp((gamma - 1.0) * 0.40, 0.0, 1.5);
         float luma = dot(clamped, vec3(0.2126, 0.7152, 0.0722));
         if (luma < 0.0002) {
             return clamped;
         }
-        float lifted = luma + s * pow(luma, 0.7) * (1.0 - luma) * (1.0 - luma);
+        // 权重集中在低/中亮度：暗角、阴影、夜晚暗处被明显抬升，中高亮度逐渐收敛，高光几乎不动
+        float lifted = luma + s * pow(luma, 0.5) * (1.0 - luma) * (1.0 - luma);
         lifted = clamp(lifted, 0.0, 1.0);
         vec3 outColor = clamped * (lifted / luma);
         return clamp(outColor, 0.0, 1.0);
