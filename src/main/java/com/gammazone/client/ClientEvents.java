@@ -88,6 +88,13 @@ public final class ClientEvents {
         try {
             ClientGammaState.tick();
             Minecraft mc = Minecraft.getInstance();
+            if (mc != null) {
+                ClientVirtualLight.drainRemesh(mc);
+                if (ClientVirtualLight.hasZones()) {
+                    // 虚拟补光生效中：向服务端回执渲染生效，避免服务端再叠加夜视兜底
+                    ClientGammaState.markVisualApplied();
+                }
+            }
             // 直到收到服务端任意一次状态同步前，每秒重试一次握手（修复进服握手丢失导致只收到提示没有亮度）
             if (mc != null && mc.player != null && mc.getConnection() != null) {
                 if (!ClientGammaState.isServerAcked()) {

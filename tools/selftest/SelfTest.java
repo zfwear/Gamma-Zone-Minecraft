@@ -223,12 +223,15 @@ public final class SelfTest {
         // ===== 第二阶段新增：网络负载编解码往返 =====
         RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
 
-        GammaNetwork.GammaStatePayload gs = new GammaNetwork.GammaStatePayload(4.5F, true, true, 3.5F, "大厅 (z9)");
+        GammaNetwork.GammaStatePayload gs = new GammaNetwork.GammaStatePayload(4.5F, true, true, 3.5F, "大厅 (z9)",
+            1, -10, -64, -20, 30, 319, 40);
         GammaNetwork.GammaStatePayload.STREAM_CODEC.encode(buf, gs);
         GammaNetwork.GammaStatePayload gs2 = GammaNetwork.GammaStatePayload.STREAM_CODEC.decode(buf);
         check(gs2.gamma() == 4.5F && gs2.active() && gs2.smooth() && gs2.smoothSpeed() == 3.5F
-            && gs2.zoneName().equals("大厅 (z9)"),
-            "GammaStatePayload round-trip (gamma/active/smooth/speed/zoneName)");
+            && gs2.zoneName().equals("大厅 (z9)") && gs2.shape() == 1
+            && gs2.minX() == -10 && gs2.minY() == -64 && gs2.minZ() == -20
+            && gs2.maxX() == 30 && gs2.maxY() == 319 && gs2.maxZ() == 40,
+            "GammaStatePayload round-trip (gamma/active/smooth/speed/zoneName + shape/bounds)");
         buf.clear();
         GammaNetwork.GammaStatePayload gsOff = new GammaNetwork.GammaStatePayload(0.0F, false, false, 0.0F, "");
         GammaNetwork.GammaStatePayload.STREAM_CODEC.encode(buf, gsOff);

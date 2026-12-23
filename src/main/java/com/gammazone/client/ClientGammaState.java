@@ -26,6 +26,12 @@ public final class ClientGammaState {
     private static boolean serverSmooth;
     private static float serverSpeed = 2.0F;
     private static String serverZoneName = "";
+    /** 所在片区的形状与范围（用于客户端侧虚拟补光；无片区时为 0）。 */
+    private static int serverShape = 0;
+    private static int serverMinX = 0, serverMinY = 0, serverMinZ = 0;
+    private static int serverMaxX = 0, serverMaxY = 0, serverMaxZ = 0;
+    /** 上一次推送给 ClientVirtualLight 的片区签名，避免每 tick 重建。 */
+    private static String lastLightSig = "";
     /** 是否已收到过服务端任意一次状态/提示，用于停止握手重试。 */
     private static boolean serverAck;
     /** 开启了视野外可见提亮的附近片区（服务端每 0.5 秒同步一次变化）。 */
@@ -93,7 +99,8 @@ public final class ClientGammaState {
     }
 
     /** 服务端状态同步：active=true 表示处于片区内，gamma 为目标伽马，zoneName 为片区显示名。 */
-    public static void apply(float newTarget, boolean active, boolean smooth, float speed, String newZoneName) {
+    public static void apply(float newTarget, boolean active, boolean smooth, float speed, String newZoneName,
+                              int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
         serverAck = true;
         if (GammaClientConfig.DISABLE_MOD.get()) {
             return;
@@ -103,6 +110,13 @@ public final class ClientGammaState {
         serverSmooth = smooth;
         serverSpeed = (Float.isFinite(speed) && speed > 0.0F) ? speed : 2.0F;
         serverZoneName = newZoneName == null ? "" : newZoneName;
+        serverShape = active ? shape : 0;
+        serverMinX = active ? minX : 0;
+        serverMinY = active ? minY : 0;
+        serverMinZ = active ? minZ : 0;
+        serverMaxX = active ? maxX : 0;
+        serverMaxY = active ? maxY : 0;
+        serverMaxZ = active ? maxZ : 0;
     }
 
     public static void setBoostZones(List<BoostZone> zones) {
@@ -148,6 +162,46 @@ public final class ClientGammaState {
         tickInternal();
         prevTickGamma = before;
         updateBoostVisualGammas();
+        updateVirtualLightZones();
+    }
+
+    /**
+     * 把当前生效的片区（所在片区 + 视野外提亮片区）同步给客户端虚拟补光系统。
+     * 只处理伽马大于 1 的提亮片区：按 (伽马 - 1) * 4 映射到 1~15 方块光照等级，靠边平滑衰减。
+     */
+    private static void updateVirtualLightZones() {
+        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get()) {
+            if (!lastLightSig.isEmpty()) {
+                lastLightSig = "";
+                ClientVirtualLight.setZones(java.util.Collections.emptyList());
+            }
+            return;
+        }
+        StringBuilder sig = new StringBuilder();
+        java.util.List<ClientVirtualLight.LightZone> zones = new java.util.ArrayList<>();
+        if (serverActive && serverGamma > 1.001F) {
+            ClientVirtualLight.LightZone z = new ClientVirtualLight.LightZone(serverMinX, serverMinY, serverMinZ,
+                serverMaxX + 1.0D, serverMaxY + 1.0D, serverMaxZ + 1.0D, serverShape, serverGamma);
+            if (z.level > 0) {
+                zones.add(z);
+                sig.append('A').append(z.sig());
+            }
+        }
+        for (BoostZone b : boostZones) {
+            if (b.gamma() > 1.001F) {
+                ClientVirtualLight.LightZone z = new ClientVirtualLight.LightZone(b.minX(), b.minY(), b.minZ(),
+                    b.maxX() + 1.0D, b.maxY() + 1.0D, b.maxZ() + 1.0D, b.shape(), b.gamma());
+                if (z.level > 0) {
+                    zones.add(z);
+                    sig.append('B').append(z.sig());
+                }
+            }
+        }
+        String s = sig.toString();
+        if (!s.equals(lastLightSig)) {
+            lastLightSig = s;
+            ClientVirtualLight.setZones(zones);
+        }
     }
 
     /**
@@ -345,6 +399,10 @@ public final class ClientGammaState {
         lastVisualAppliedMs = 0L;
         prevTickGamma = 1.0F;
         boostVisualGammas.clear();
+        serverShape = 0;
+        serverMinX = serverMinY = serverMinZ = serverMaxX = serverMaxY = serverMaxZ = 0;
+        lastLightSig = "";
+        ClientVirtualLight.clear();
     }
 
     private static void writeOverride(double value) {
@@ -362,6 +420,26 @@ public final class ClientGammaState {
 
     public static boolean isActive() {
         return overrideActive && !overrideUnavailable;
+    }
+
+    /**
+     * 是否需要改写原版光照贴图的伽马（或光影下的全屏压暗/个人固定叠层）。
+     * 伽马大于 1 的片区提亮已交给客户端虚拟补光（方块光照等级），不需要也不再做全屏后处理。
+     */
+    public static boolean usesGammaOverride() {
+        if (!overrideActive || overrideUnavailable) {
+            return false;
+        }
+        if (personalApplied) {
+            return true;
+        }
+        if (serverActive) {
+            return serverGamma < 0.999F;
+        }
+        if (boostApplied) {
+            return targetGamma < 0.999F;
+        }
+        return targetIsOwn && currentGamma < 0.999F;
     }
 
     public static boolean isRestoring() {

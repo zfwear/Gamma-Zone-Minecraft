@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
  * 1.21.1 中 gamma 只在 LightTexture.updateLightTexture 里通过 options.gamma().get() 参与光照贴图计算。
- * 这里把该调用改写为：处于伽马片区内且没有开启光影包时返回覆盖用的 OptionInstance，否则原样返回玩家设置。
- * 开启光影包时不改写光照贴图（光影不使用它，交给 GUI 底层叠层处理，避免和重光影包冲突）。
+ * 只有需要压暗的片区（伽马 &lt; 1）或个人伽马固定、且没有开启光影时才覆盖；伽马 &gt; 1 的片区提亮改由
+ * 客户端虚拟补光（抬高方块光照等级）实现，让光照贴图和光影包自然计算。
  */
 @Mixin(LightTexture.class)
 public abstract class LightTextureMixin {
@@ -25,8 +25,7 @@ public abstract class LightTextureMixin {
         )
     )
     private OptionInstance<Double> gammazone$overrideGamma(Options options) {
-        if (ClientGammaState.isActive() && !ShaderCompat.isShaderPackInUse()) {
-            // 没有开光影时，光照贴图就是实际画面亮度的来源，这里标志着覆盖真的生效了
+        if (ClientGammaState.usesGammaOverride() && !ShaderCompat.isShaderPackInUse()) {
             ClientGammaState.markVisualApplied();
             return ClientGammaState.overrideOption();
         }

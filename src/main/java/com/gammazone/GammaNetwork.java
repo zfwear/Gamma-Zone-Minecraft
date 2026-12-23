@@ -29,7 +29,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class GammaNetwork {
     /** 网络协议版本：负载结构变化时递增。 */
-    public static final String PROTOCOL_VERSION = "7";
+    public static final String PROTOCOL_VERSION = "8";
 
     private GammaNetwork() {
     }
@@ -112,7 +112,9 @@ public final class GammaNetwork {
             try {
                 if (context.flow() == PacketFlow.CLIENTBOUND) {
                     com.gammazone.client.ClientGammaState.apply(
-                        payload.gamma(), payload.active(), payload.smooth(), payload.smoothSpeed(), payload.zoneName());
+                        payload.gamma(), payload.active(), payload.smooth(), payload.smoothSpeed(), payload.zoneName(),
+                        payload.shape(), payload.minX(), payload.minY(), payload.minZ(),
+                        payload.maxX(), payload.maxY(), payload.maxZ());
                 }
             } catch (Throwable ignored) {
             }
@@ -303,18 +305,41 @@ public final class GammaNetwork {
         }
     }
 
-    public record GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName)
+    /** 所在片区状态（含形状与范围，客户端用来做片区内的客户端侧虚拟补光）。 */
+    public record GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName,
+                                    int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
         implements CustomPacketPayload {
         public static final Type<GammaStatePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(GammaZoneMod.MODID, "gamma_state"));
         public static final StreamCodec<RegistryFriendlyByteBuf, GammaStatePayload> STREAM_CODEC =
-            StreamCodec.composite(
-                ByteBufCodecs.FLOAT, GammaStatePayload::gamma,
-                ByteBufCodecs.BOOL, GammaStatePayload::active,
-                ByteBufCodecs.BOOL, GammaStatePayload::smooth,
-                ByteBufCodecs.FLOAT, GammaStatePayload::smoothSpeed,
-                ByteBufCodecs.stringUtf8(256), GammaStatePayload::zoneName,
-                GammaStatePayload::new);
+            new StreamCodec<>() {
+                @Override
+                public GammaStatePayload decode(RegistryFriendlyByteBuf buf) {
+                    return new GammaStatePayload(buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readFloat(),
+                        buf.readUtf(256), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
+                        buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+                }
+
+                @Override
+                public void encode(RegistryFriendlyByteBuf buf, GammaStatePayload p) {
+                    buf.writeFloat(p.gamma());
+                    buf.writeBoolean(p.active());
+                    buf.writeBoolean(p.smooth());
+                    buf.writeFloat(p.smoothSpeed());
+                    buf.writeUtf(p.zoneName() == null ? "" : p.zoneName(), 256);
+                    buf.writeVarInt(p.shape());
+                    buf.writeVarInt(p.minX());
+                    buf.writeVarInt(p.minY());
+                    buf.writeVarInt(p.minZ());
+                    buf.writeVarInt(p.maxX());
+                    buf.writeVarInt(p.maxY());
+                    buf.writeVarInt(p.maxZ());
+                }
+            };
+
+        public GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName) {
+            this(gamma, active, smooth, smoothSpeed, zoneName, 0, 0, 0, 0, 0, 0, 0);
+        }
 
         @Override
         public Type<GammaStatePayload> type() {

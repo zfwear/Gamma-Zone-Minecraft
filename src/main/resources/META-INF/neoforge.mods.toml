@@ -11,7 +11,7 @@ logoFile="icon.png"
 displayTest="IGNORE_ALL_VERSION"
 description='''Defines cubic regions ("gamma zones") that change the brightness (gamma) for every player inside, so large builds stay visible without placing lights.
 The server owns zone data, commands and items. Clients with the same jar get a real gamma override; vanilla clients get a hidden night-vision fallback instead.
-1.2.0 adds shader-mode brightness curve post-process with localized per-zone screen-space lighting and crash-safe fallbacks, per-zone mob-spawn blocking (admin only), optional visible-from-outside brightness sync, separate enter/leave prompts and per-zone styled prompt text (font, position, scale, animation). Built for Minecraft 1.21.1 and NeoForge 21.1.x.'''
+1.2.0 adds client-side virtual block-light injection for shaders and vanilla (brightens dark areas like hidden lights without placing any), optional visible-from-outside light zones, per-zone mob-spawn blocking (admin only), separate enter/leave prompts, per-zone styled prompt text and crash-safe fallbacks. Built for Minecraft 1.21.1 and NeoForge 21.1.x.'''
 
 [[mixins]]
 config="gammazone.mixins.json"

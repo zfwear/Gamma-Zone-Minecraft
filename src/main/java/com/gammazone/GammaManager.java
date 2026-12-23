@@ -67,6 +67,13 @@ public final class GammaManager {
         boolean lastSentSmooth;
         float lastSentSpeed;
         String lastSentZone = "";
+        int lastSentShape;
+        int lastSentMinX;
+        int lastSentMinY;
+        int lastSentMinZ;
+        int lastSentMaxX;
+        int lastSentMaxY;
+        int lastSentMaxZ;
         String lastRegionId;
         boolean lastRegionLeaveAnnounce;
         String lastOverlaySig = "";
@@ -337,13 +344,24 @@ public final class GammaManager {
             boolean smooth = active && region.smooth;
             float speed = active ? region.smoothSpeed : 0.0F;
             String zoneName = active ? region.displayName() : "";
+            int shape = active ? region.shape.ordinal() : 0;
+            int minX = active ? region.min.getX() : 0;
+            int minY = active ? region.min.getY() : 0;
+            int minZ = active ? region.min.getZ() : 0;
+            int maxX = active ? region.max.getX() : 0;
+            int maxY = active ? region.max.getY() : 0;
+            int maxZ = active ? region.max.getZ() : 0;
             if (forceSend || !st.sentOnce || st.lastSentActive != active
                 || (active && (Math.abs(st.lastSentGamma - gamma) > 1.0E-5F
                     || st.lastSentSmooth != smooth
                     || Math.abs(st.lastSentSpeed - speed) > 1.0E-5F
-                    || !Objects.equals(st.lastSentZone, zoneName)))) {
+                    || !Objects.equals(st.lastSentZone, zoneName)
+                    || st.lastSentShape != shape
+                    || st.lastSentMinX != minX || st.lastSentMinY != minY || st.lastSentMinZ != minZ
+                    || st.lastSentMaxX != maxX || st.lastSentMaxY != maxY || st.lastSentMaxZ != maxZ))) {
                 if (hasClientChannel(player, GammaStatePayload.TYPE)) {
-                    PacketDistributor.sendToPlayer(player, new GammaStatePayload(gamma, active, smooth, speed, zoneName));
+                    PacketDistributor.sendToPlayer(player, new GammaStatePayload(gamma, active, smooth, speed, zoneName,
+                        shape, minX, minY, minZ, maxX, maxY, maxZ));
                 }
                 st.sentOnce = true;
                 st.lastSentActive = active;
@@ -351,6 +369,13 @@ public final class GammaManager {
                 st.lastSentSmooth = smooth;
                 st.lastSentSpeed = speed;
                 st.lastSentZone = zoneName;
+                st.lastSentShape = shape;
+                st.lastSentMinX = minX;
+                st.lastSentMinY = minY;
+                st.lastSentMinZ = minZ;
+                st.lastSentMaxX = maxX;
+                st.lastSentMaxY = maxY;
+                st.lastSentMaxZ = maxZ;
             }
         }
 
