@@ -536,7 +536,8 @@ public final class SelfTest {
         check(!GammaManager.fallbackDecision(false, 1.0F, false, false, false, 99), "fallbackDecision: gamma<=1 never falls back");
         check(GammaManager.fallbackDecision(false, 4.0F, false, false, false, 0), "fallbackDecision: unmodded bright zone falls back");
         check(!GammaManager.fallbackDecision(true, 4.0F, true, true, false, 99), "fallbackDecision: modded with fresh visual ack -> no fallback");
-        check(GammaManager.fallbackDecision(true, 4.0F, true, false, false, 0), "fallbackDecision: modded ack says not visually applied -> fallback");
+        check(!GammaManager.fallbackDecision(true, 4.0F, true, false, false, 5), "fallbackDecision: fresh ack transiently not visual within grace -> no fallback");
+        check(GammaManager.fallbackDecision(true, 4.0F, true, false, false, 11), "fallbackDecision: fresh ack says not visually applied past grace -> fallback");
         check(!GammaManager.fallbackDecision(true, 4.0F, true, false, true, 99), "fallbackDecision: modded disabled mod -> no fallback");
         check(!GammaManager.fallbackDecision(true, 4.0F, false, false, false, 30), "fallbackDecision: modded no ack within grace -> no fallback yet");
         check(GammaManager.fallbackDecision(true, 4.0F, false, false, false, 31), "fallbackDecision: modded no ack past grace -> fallback");

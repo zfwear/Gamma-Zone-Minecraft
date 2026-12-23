@@ -188,7 +188,12 @@ public final class GammaManager {
             if (ackDisabled) {
                 return false;
             }
-            return !ackVisual;
+            if (ackVisual) {
+                return false;
+            }
+            // 刚进片区时客户端可能先发出一帧“尚未渲染生效”的回执，给 0.5 秒宽限，
+            // 避免短暂施加隐藏夜视（也会避免误触发 Tweakeroo 伽马覆盖之类的夜视联动提示）
+            return pendingTicks > 10;
         }
         return pendingTicks > 30;
     }

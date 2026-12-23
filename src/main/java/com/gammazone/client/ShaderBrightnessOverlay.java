@@ -85,13 +85,14 @@ public final class ShaderBrightnessOverlay {
             return;
         }
         try {
-            float gamma = activeGammaOrNaN();
+            float partial = deltaTracker == null ? 0.0F : deltaTracker.getGameTimeDeltaPartialTick(false);
+            float gamma = activeGammaOrNaN(partial);
             if (Float.isNaN(gamma)) {
                 return;
             }
             if (!disableCurve && ClientModBusEvents.getBrightnessShader() != null) {
                 try {
-                    if (renderCurvePass(graphics, gamma)) {
+                    if (renderCurvePass(graphics, gamma, partial)) {
                         return;
                     }
                 } catch (Throwable t) {
@@ -108,12 +109,12 @@ public final class ShaderBrightnessOverlay {
         }
     }
 
-    /** 满足绘制条件时返回当前伽马值，否则返回 NaN（不绘制）。 */
-    private static float activeGammaOrNaN() {
+    /** 满足绘制条件时返回按帧插值后的当前伽马值，否则返回 NaN（不绘制）。 */
+    private static float activeGammaOrNaN(float partialTick) {
         if (!ClientGammaState.isActive()) {
             return Float.NaN;
         }
-        float gamma = ClientGammaState.getGamma();
+        float gamma = ClientGammaState.getRenderGamma(partialTick);
         if (Math.abs(gamma - 1.0F) < 0.01F) {
             return Float.NaN;
         }
@@ -132,7 +133,7 @@ public final class ShaderBrightnessOverlay {
     }
 
     /** 首选路径：屏幕空间亮度曲线后处理。返回 false 表示当前无法走曲线路径（回退到整屏叠层）。 */
-    private static boolean renderCurvePass(GuiGraphics graphics, float gamma) {
+    private static boolean renderCurvePass(GuiGraphics graphics, float gamma, float partialTick) {
         ShaderInstance shader = ClientModBusEvents.getBrightnessShader();
         if (shader == null) {
             return false;
@@ -167,7 +168,7 @@ public final class ShaderBrightnessOverlay {
         RenderSystem.disableDepthTest();
         RenderSystem.disableCull();
         RenderSystem.depthMask(false);
-        applyCurveUniforms(shader, gamma, width, height);
+        applyCurveUniforms(shader, gamma, width, height, partialTick);
         RenderSystem.setShader(() -> shader);
         RenderSystem.setShaderTexture(0, copyTextureId);
 
@@ -233,7 +234,7 @@ public final class ShaderBrightnessOverlay {
      * - 人在片区外且开启了“视野外可见提亮”的片区在视野内：FullMode=0，传入最多 4 个可见片区，
      *   由着色器按像素射线判断是否命中片区，只提亮画面里属于片区的部分。
      */
-    private static void applyCurveUniforms(ShaderInstance shader, float gamma, int width, int height) {
+    private static void applyCurveUniforms(ShaderInstance shader, float gamma, int width, int height, float partialTick) {
         boolean masked = ClientGammaState.isBoostActive() && !ClientGammaState.isServerActive();
         float[] zoneData = new float[32];
         int zoneCount = 0;
@@ -253,7 +254,7 @@ public final class ShaderBrightnessOverlay {
                 zoneData[b + 4] = z.maxY() + 1.0F;
                 zoneData[b + 5] = z.maxZ() + 1.0F;
                 zoneData[b + 6] = z.shape();
-                zoneData[b + 7] = z.gamma();
+                zoneData[b + 7] = ClientGammaState.getBoostVisualGamma(z.zoneId(), partialTick);
                 zoneCount++;
             }
             if (zoneCount == 0) {

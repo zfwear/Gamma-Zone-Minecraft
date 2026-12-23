@@ -52,6 +52,10 @@ public final class ClientGammaState {
     private static volatile long lastVisualAppliedMs = 0L;
     /** 若 OptionInstanceAccessor 因其他模组冲突/驱动问题不可用，则安全禁用本机覆盖（服务端会用夜视兜底）。 */
     private static volatile boolean overrideUnavailable = false;
+    /** 上一 tick 的伽马值，用于渲染时按帧插值，避免 20Hz 跳变。 */
+    private static float prevTickGamma = 1.0F;
+    /** 每个可见提亮片区的逐 tick 平滑值：[0]=上一 tick，[1]=当前 tick。 */
+    private static final java.util.Map<String, float[]> boostVisualGammas = new java.util.HashMap<>();
 
     /**
      * 专用于覆盖的 OptionInstance。构造时借用 UnitDouble 仅满足构造参数；
@@ -74,6 +78,11 @@ public final class ClientGammaState {
     private static double ownGamma() {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.options == null) {
+            return 1.0D;
+        }
+        // 开启光影时原版 gamma 不参与最终画面（光影忽略光照贴图），基准亮度按 1.0 处理；
+        // 否则像 Tweakeroo 伽马覆盖把 options.gamma 改成 16 时，过渡会从过曝基线开始，画面发灰且过渡生硬。
+        if (ShaderCompat.isShaderPackInUse()) {
             return 1.0D;
         }
         Double value = mc.options.gamma().get();
@@ -133,8 +142,68 @@ public final class ClientGammaState {
         return null;
     }
 
-    /** 客户端每 tick 调用一次（20 次/秒）。 */
+    /** 客户端每 tick 调用一次（20 次/秒）：推进过渡并在 tick 前后记录插值起点。 */
     public static void tick() {
+        float before = currentGamma;
+        tickInternal();
+        prevTickGamma = before;
+        updateBoostVisualGammas();
+    }
+
+    /**
+     * 渲染时按帧插值后的当前伽马（0~1 的 partialTick）。整屏模式（片区内/个人固定）使用。
+     */
+    public static float getRenderGamma(float partialTick) {
+        float p = Math.max(0.0F, Math.min(1.0F, partialTick));
+        return prevTickGamma + (currentGamma - prevTickGamma) * p;
+    }
+
+    /** 某个可见提亮片区按帧插值后的伽马值（用于光影模式的片区轮廓提亮）。 */
+    public static float getBoostVisualGamma(String zoneId, float partialTick) {
+        float[] pair = boostVisualGammas.get(zoneId);
+        if (pair == null) {
+            return 1.0F;
+        }
+        float p = Math.max(0.0F, Math.min(1.0F, partialTick));
+        return pair[0] + (pair[1] - pair[0]) * p;
+    }
+
+    /** 维护可见提亮片区的平滑伽马：新进入视野的片区从 1.0 淡入到目标伽马。 */
+    private static void updateBoostVisualGammas() {
+        if (GammaClientConfig.DISABLE_MOD.get() || boostZones.isEmpty()) {
+            boostVisualGammas.clear();
+            return;
+        }
+        java.util.Set<String> visible = new java.util.HashSet<>();
+        for (BoostZone z : boostZones) {
+            if (!ClientVisibleZones.isZoneVisible(z.minX(), z.minY(), z.minZ(), z.maxX(), z.maxY(), z.maxZ())) {
+                continue;
+            }
+            visible.add(z.zoneId());
+            float[] pair = boostVisualGammas.get(z.zoneId());
+            if (pair == null) {
+                pair = new float[]{1.0F, 1.0F};
+                boostVisualGammas.put(z.zoneId(), pair);
+            }
+            float target = Math.max(0.0F, z.gamma());
+            if (!z.smooth()) {
+                pair[0] = target;
+                pair[1] = target;
+                continue;
+            }
+            pair[0] = pair[1];
+            float speed = (Float.isFinite(z.smoothSpeed()) && z.smoothSpeed() > 0.0F) ? z.smoothSpeed() : 2.0F;
+            float step = Math.max(0.0005F, speed / 20.0F);
+            if (pair[1] < target) {
+                pair[1] = Math.min(target, pair[1] + step);
+            } else {
+                pair[1] = Math.max(target, pair[1] - step);
+            }
+        }
+        boostVisualGammas.keySet().removeIf(id -> !visible.contains(id));
+    }
+
+    private static void tickInternal() {
         if (GammaClientConfig.DISABLE_MOD.get()) {
             if (overrideActive || personalApplied) {
                 reset();
@@ -274,6 +343,8 @@ public final class ClientGammaState {
         serverAck = false;
         boostZones = Collections.emptyList();
         lastVisualAppliedMs = 0L;
+        prevTickGamma = 1.0F;
+        boostVisualGammas.clear();
     }
 
     private static void writeOverride(double value) {
