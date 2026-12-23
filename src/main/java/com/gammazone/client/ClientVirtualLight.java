@@ -20,7 +20,9 @@ public final class ClientVirtualLight {
     public static final class LightZone {
         final double minX, minY, minZ, maxX, maxY, maxZ;
         final int shape;
+        /** 片区内统一的方块光等级（1~14，低于白天天空光 15，不会盖过白天光照/丁达尔光效）。 */
         final int level;
+        /** 只在外圈做很短的边缘淡出，片区内亮度基本恒定。 */
         final double fade;
         final double cx, cy, cz;
         final double radiusSphere;
@@ -37,11 +39,13 @@ public final class ClientVirtualLight {
             this.maxZ = maxZ;
             this.shape = shape;
             int lvl = Math.round((gamma - 1.0F) * 4.0F);
-            this.level = Math.max(1, Math.min(15, lvl));
+            // 峰值封顶 14：白天室外天空光为 15 占主导，虚拟方块光不会压过白天光效/丁达尔光
+            this.level = Math.max(1, Math.min(14, lvl));
             double sx = maxX - minX;
             double sy = maxY - minY;
             double sz = maxZ - minZ;
-            this.fade = Math.min(8.0D, Math.max(2.0D, Math.min(sx, Math.min(sy, sz)) * 0.25D));
+            // 边缘淡出只保留 1~2.5 格，片区内其余体积亮度完全一致
+            this.fade = Math.min(2.5D, Math.max(1.0D, Math.min(sx, Math.min(sy, sz)) * 0.08D));
             this.cx = (minX + maxX) * 0.5D;
             this.cy = (minY + maxY) * 0.5D;
             this.cz = (minZ + maxZ) * 0.5D;
@@ -64,20 +68,13 @@ public final class ClientVirtualLight {
                 && maxZ > z0 && minZ < z0 + 16.0D;
         }
 
-        /** 计算方块处应得的方块光照等级：越靠近片区中心越接近目标等级，靠边 2~8 格平滑衰减到原值。 */
-        int apply(int bx, int by, int bz, int original) {
-            if (level <= original) {
-                return original;
-            }
-            double px = bx + 0.5D;
-            double py = by + 0.5D;
-            double pz = bz + 0.5D;
-            double dist;
+        /** 方块中心到片区边界的内部距离；<= 0 表示不在片区内。 */
+        private double insideDistance(double px, double py, double pz) {
             if (shape == 1) {
                 double dx = px - cx;
                 double dy = py - cy;
                 double dz = pz - cz;
-                dist = radiusSphere - Math.sqrt(dx * dx + dy * dy + dz * dz);
+                return radiusSphere - Math.sqrt(dx * dx + dy * dy + dz * dz);
             } else if (shape == 2) {
                 double dx = px - cx;
                 double dz = pz - cz;
@@ -85,17 +82,34 @@ public final class ClientVirtualLight {
                 double wall = radiusXZ - radial;
                 double yLo = py - minY;
                 double yHi = maxY - py;
-                dist = Math.min(wall, Math.min(yLo, yHi));
+                return Math.min(wall, Math.min(yLo, yHi));
             } else {
                 double dx = Math.min(px - minX, maxX - px);
                 double dy = Math.min(py - minY, maxY - py);
                 double dz = Math.min(pz - minZ, maxZ - pz);
-                dist = Math.min(dx, Math.min(dy, dz));
+                return Math.min(dx, Math.min(dy, dz));
             }
-            if (dist <= 0.0D) {
+        }
+
+        /**
+         * 计算方块处应得的方块光照等级：整个片区体积内（X/Y/Z 三轴）统一为同一个等级，
+         * 只在边缘 1~2.5 格做平滑淡出；白天天空光仍占主导，不影响太阳光/丁达尔光效。
+         */
+        int apply(int bx, int by, int bz, int original) {
+            if (level <= original) {
                 return original;
             }
-            double t = Math.min(1.0D, dist / fade);
+            double px = bx + 0.5D;
+            double py = by + 0.5D;
+            double pz = bz + 0.5D;
+            double distInside = insideDistance(px, py, pz);
+            if (distInside <= 0.0D) {
+                return original;
+            }
+            if (distInside >= fade) {
+                return Math.max(original, level);
+            }
+            double t = distInside / fade;
             double s = t * t * (3.0D - 2.0D * t);
             int eff = (int) Math.round(level * s);
             return Math.max(original, eff);

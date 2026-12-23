@@ -8,9 +8,9 @@
   "item.gammazone.zone_probe": "片区探针",
   "item.gammazone.zone_manager": "片区管理器",
 
-  "tooltip.gammazone.zone_ruler.1": "右键方块：第一次设置起点，第二次设置终点",
-  "tooltip.gammazone.zone_ruler.2": "选区完成后再次右键方块：以该点重新开始选区",
-  "tooltip.gammazone.zone_ruler.3": "潜行+右键空气：清除选区",
+  "tooltip.gammazone.zone_ruler.1": "右键：第一次设置起点，第二次设置终点（可对准悬空空气）",
+  "tooltip.gammazone.zone_ruler.2": "手持时会在指向位置显示 1×1×1 选取框；选区完成后再次右键：以该点重新开始选区",
+  "tooltip.gammazone.zone_ruler.3": "潜行+右键：清除选区",
 
   "tooltip.gammazone.gamma_core.1": "片区内直接右键：打开该片区的设置界面（平滑、速率、全高、形状、提示）",
   "tooltip.gammazone.gamma_core.2": "潜行+右键，或在片区外右键：按选区创建片区；无选区时对准方块按默认半径创建立方片区",

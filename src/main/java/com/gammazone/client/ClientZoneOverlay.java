@@ -5,10 +5,13 @@ import java.util.List;
 
 import com.gammazone.GammaClientConfig;
 import com.gammazone.GammaNetwork.ZoneBox;
+import com.gammazone.ModItems;
+import com.gammazone.item.ZoneRulerItem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
@@ -61,6 +64,58 @@ public final class ClientZoneOverlay {
             float g = inside ? 0.82F : 0.88F;
             float bl = inside ? 0.25F : 1.0F;
             drawShape(vc, last, b, r, g, bl, 0.9F);
+        }
+        buffer.endBatch(RenderType.lines());
+        pose.popPose();
+    }
+
+    /**
+     * 手持片区标尺时，在视线指向的位置（包括悬空空气方块）画一个 1x1x1 的选取框，方便确认选点位置。
+     */
+    public static void renderRulerTarget(RenderLevelStageEvent event) {
+        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_TRANSLUCENT_BLOCKS) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.level == null || mc.player == null || GammaClientConfig.DISABLE_MOD.get()) {
+            return;
+        }
+        boolean holding = mc.player.getMainHandItem().is(ModItems.ZONE_RULER.get())
+            || mc.player.getOffhandItem().is(ModItems.ZONE_RULER.get());
+        if (!holding) {
+            return;
+        }
+        BlockPos target = ZoneRulerItem.computeTarget(mc.level, mc.player);
+        PoseStack pose = event.getPoseStack();
+        var cam = event.getCamera().getPosition();
+        MultiBufferSource.BufferSource buffer = mc.renderBuffers().bufferSource();
+        VertexConsumer vc = buffer.getBuffer(RenderType.lines());
+        pose.pushPose();
+        pose.translate(-cam.x, -cam.y, -cam.z);
+        PoseStack.Pose last = pose.last();
+        double x0 = target.getX() - 0.002D;
+        double y0 = target.getY() - 0.002D;
+        double z0 = target.getZ() - 0.002D;
+        double x1 = target.getX() + 1.002D;
+        double y1 = target.getY() + 1.002D;
+        double z1 = target.getZ() + 1.002D;
+        float r = 1.0F;
+        float g = 0.86F;
+        float b = 0.25F;
+        float a = 1.0F;
+        for (int iy = 0; iy < 2; iy++) {
+            double y = iy == 0 ? y0 : y1;
+            line(vc, last, x0, y, z0, x1, y, z0, r, g, b, a);
+            line(vc, last, x0, y, z1, x1, y, z1, r, g, b, a);
+            line(vc, last, x0, y, z0, x0, y, z1, r, g, b, a);
+            line(vc, last, x1, y, z0, x1, y, z1, r, g, b, a);
+        }
+        for (int ix = 0; ix < 2; ix++) {
+            double x = ix == 0 ? x0 : x1;
+            for (int iz = 0; iz < 2; iz++) {
+                double z = iz == 0 ? z0 : z1;
+                line(vc, last, x, y0, z, x, y1, z, r, g, b, a);
+            }
         }
         buffer.endBatch(RenderType.lines());
         pose.popPose();

@@ -8,9 +8,9 @@
   "item.gammazone.zone_probe": "Zone Probe",
   "item.gammazone.zone_manager": "Zone Manager",
 
-  "tooltip.gammazone.zone_ruler.1": "Right-click a block: first click sets the start, second click sets the end",
-  "tooltip.gammazone.zone_ruler.2": "Right-click again after completion: start a new selection from that point",
-  "tooltip.gammazone.zone_ruler.3": "Sneak + right-click air: clear selection",
+  "tooltip.gammazone.zone_ruler.1": "Right-click: first click sets the start, second click sets the end (works on floating air too)",
+  "tooltip.gammazone.zone_ruler.2": "Shows a 1x1x1 target box while held; right-click again after completion: restart selection from that point",
+  "tooltip.gammazone.zone_ruler.3": "Sneak + right-click: clear selection",
 
   "tooltip.gammazone.gamma_core.1": "Right-click inside a zone: open its settings (smooth, speed, full height, shape, entry text)",
   "tooltip.gammazone.gamma_core.2": "Sneak + right-click, or right-click outside a zone: create from selection; with no selection, right-click a block for a default-radius cube",

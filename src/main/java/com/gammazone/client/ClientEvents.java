@@ -142,6 +142,7 @@ public final class ClientEvents {
                     left.x, left.y, left.z, tanHalf, (float) fw / (float) fh);
             }
             ClientZoneOverlay.render(event);
+            ClientZoneOverlay.renderRulerTarget(event);
         } catch (Throwable t) {
             logClientError("render", t);
         }
