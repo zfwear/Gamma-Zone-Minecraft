@@ -1,5 +1,5 @@
 {
-  "required": true,
+  "required": false,
   "minVersion": "0.8.7",
   "package": "com.gammazone.client.mixin",
   "compatibilityLevel": "JAVA_21",
@@ -9,6 +9,6 @@
     "CreativeSearchDedupeMixin"
   ],
   "injectors": {
-    "defaultRequire": 1
+    "defaultRequire": 0
   }
 }

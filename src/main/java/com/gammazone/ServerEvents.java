@@ -58,16 +58,20 @@ public final class ServerEvents {
                 // 自然生成、区块生成、刷怪笼、结构、巡逻、增援、袭击触发等：继续检查片区
             }
         }
-        if (!(event.getLevel() instanceof ServerLevel level)) {
-            return;
-        }
-        MinecraftServer server = level.getServer();
-        if (server == null) {
-            return;
-        }
-        ResourceLocation dim = level.dimension().location();
-        if (GammaManager.isNoSpawnAt(GammaZoneData.get(server), dim, event.getX(), event.getY(), event.getZ())) {
-            event.setResult(MobSpawnEvent.PositionCheck.Result.FAIL);
+        try {
+            if (!(event.getLevel() instanceof ServerLevel level)) {
+                return;
+            }
+            MinecraftServer server = level.getServer();
+            if (server == null) {
+                return;
+            }
+            ResourceLocation dim = level.dimension().location();
+            if (GammaManager.isNoSpawnAt(GammaZoneData.get(server), dim, event.getX(), event.getY(), event.getZ())) {
+                event.setResult(MobSpawnEvent.PositionCheck.Result.FAIL);
+            }
+        } catch (Throwable ignored) {
+            // 防刷怪判断异常不影响正常刷怪事件
         }
     }
 }

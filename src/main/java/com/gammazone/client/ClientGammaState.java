@@ -50,6 +50,8 @@ public final class ClientGammaState {
     private static boolean boostApplied = false;
     /** 最近一次确认“覆盖值真的被渲染管线使用”的时间戳（光照贴图重定向或光影叠层绘制时刷新）。 */
     private static volatile long lastVisualAppliedMs = 0L;
+    /** 若 OptionInstanceAccessor 因其他模组冲突/驱动问题不可用，则安全禁用本机覆盖（服务端会用夜视兜底）。 */
+    private static volatile boolean overrideUnavailable = false;
 
     /**
      * 专用于覆盖的 OptionInstance。构造时借用 UnitDouble 仅满足构造参数；
@@ -275,11 +277,20 @@ public final class ClientGammaState {
     }
 
     private static void writeOverride(double value) {
-        ((OptionInstanceAccessor) (Object) OVERRIDE).setValue(Double.valueOf(value));
+        try {
+            Object option = OVERRIDE;
+            if (option instanceof OptionInstanceAccessor accessor) {
+                accessor.setValue(Double.valueOf(value));
+            } else {
+                overrideUnavailable = true;
+            }
+        } catch (Throwable t) {
+            overrideUnavailable = true;
+        }
     }
 
     public static boolean isActive() {
-        return overrideActive;
+        return overrideActive && !overrideUnavailable;
     }
 
     public static boolean isRestoring() {

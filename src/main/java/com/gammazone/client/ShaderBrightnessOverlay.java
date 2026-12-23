@@ -304,6 +304,10 @@ public final class ShaderBrightnessOverlay {
         if (copyFboId != -1 && copyWidth == width && copyHeight == height) {
             return true;
         }
+        int maxTex = GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
+        if (maxTex > 0 && (width > maxTex || height > maxTex)) {
+            return false;
+        }
         cleanupCopyTarget();
         int tex = GL11.glGenTextures();
         int fbo = GL30.glGenFramebuffers();

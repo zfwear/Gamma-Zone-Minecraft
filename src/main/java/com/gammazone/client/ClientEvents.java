@@ -5,6 +5,7 @@ import com.gammazone.GammaManager;
 import com.gammazone.GammaNetwork;
 import com.gammazone.GammaZoneMod;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
@@ -24,6 +25,7 @@ import net.neoforged.neoforge.client.event.RegisterClientCommandsEvent;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.neoforged.neoforge.common.extensions.ICommonPacketListener;
 import net.neoforged.neoforge.network.PacketDistributor;
+import org.slf4j.Logger;
 
 /**
  * 客户端事件（仅在物理客户端加载）：进服握手（带重试）、每 tick 推进亮度过渡、
@@ -31,11 +33,13 @@ import net.neoforged.neoforge.network.PacketDistributor;
  */
 @EventBusSubscriber(modid = GammaZoneMod.MODID, value = Dist.CLIENT, bus = EventBusSubscriber.Bus.GAME)
 public final class ClientEvents {
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static final int HELLO_RETRY_TICKS = 20;
     private static final int ACK_INTERVAL_TICKS = 10;
     private static int helloTimer = 0;
     private static int ackTimer = 0;
     private static boolean helloInFlight = false;
+    private static boolean clientErrorLogged = false;
 
     private ClientEvents() {
     }
@@ -44,10 +48,14 @@ public final class ClientEvents {
         if (listener == null) {
             return false;
         }
-        if (listener instanceof ICommonPacketListener ext
-            && ext.hasChannel(GammaNetwork.ClientHelloPayload.TYPE)) {
-            PacketDistributor.sendToServer(new GammaNetwork.ClientHelloPayload());
-            return true;
+        try {
+            if (listener instanceof ICommonPacketListener ext
+                && ext.hasChannel(GammaNetwork.ClientHelloPayload.TYPE)) {
+                PacketDistributor.sendToServer(new GammaNetwork.ClientHelloPayload());
+                return true;
+            }
+        } catch (Throwable ignored) {
+            // 握手包发送失败时下次 tick 会重试，不影响游戏
         }
         return false;
     }
@@ -68,52 +76,68 @@ public final class ClientEvents {
         helloInFlight = sendHello(event.getPlayer().connection);
     }
 
+    private static void logClientError(String what, Throwable t) {
+        if (!clientErrorLogged) {
+            clientErrorLogged = true;
+            LOGGER.warn("[{}] 客户端 {} 处理异常，已安全处理（不会崩溃）", GammaZoneMod.MODID, what, t);
+        }
+    }
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
-        ClientGammaState.tick();
-        Minecraft mc = Minecraft.getInstance();
-        // 直到收到服务端任意一次状态同步前，每秒重试一次握手（修复进服握手丢失导致只收到提示没有亮度）
-        if (mc != null && mc.player != null && mc.getConnection() != null) {
-            if (!ClientGammaState.isServerAcked()) {
-                if (++helloTimer >= HELLO_RETRY_TICKS) {
-                    helloTimer = 0;
-                    helloInFlight = sendHello(mc.getConnection());
+        try {
+            ClientGammaState.tick();
+            Minecraft mc = Minecraft.getInstance();
+            // 直到收到服务端任意一次状态同步前，每秒重试一次握手（修复进服握手丢失导致只收到提示没有亮度）
+            if (mc != null && mc.player != null && mc.getConnection() != null) {
+                if (!ClientGammaState.isServerAcked()) {
+                    if (++helloTimer >= HELLO_RETRY_TICKS) {
+                        helloTimer = 0;
+                        helloInFlight = sendHello(mc.getConnection());
+                    }
+                }
+                // 每 0.5 秒刷新一次光影包检测缓存 + 向服务端回报渲染回执
+                if (++ackTimer >= ACK_INTERVAL_TICKS) {
+                    ackTimer = 0;
+                    ShaderCompat.refresh();
+                    ClientPacketListener conn = mc.getConnection();
+                    if (conn instanceof ICommonPacketListener ext && ext.hasChannel(GammaNetwork.GammaAckPayload.TYPE)) {
+                        PacketDistributor.sendToServer(new GammaNetwork.GammaAckPayload(
+                            ClientGammaState.isActive(), ClientGammaState.isVisualAppliedRecently(),
+                            GammaClientConfig.DISABLE_MOD.get()));
+                    }
                 }
             }
-            // 每 0.5 秒刷新一次光影包检测缓存 + 向服务端回报渲染回执
-            if (++ackTimer >= ACK_INTERVAL_TICKS) {
-                ackTimer = 0;
-                ShaderCompat.refresh();
-                ClientPacketListener conn = mc.getConnection();
-                if (conn instanceof ICommonPacketListener ext && ext.hasChannel(GammaNetwork.GammaAckPayload.TYPE)) {
-                    PacketDistributor.sendToServer(new GammaNetwork.GammaAckPayload(
-                        ClientGammaState.isActive(), ClientGammaState.isVisualAppliedRecently(),
-                        GammaClientConfig.DISABLE_MOD.get()));
-                }
-            }
+        } catch (Throwable t) {
+            logClientError("tick", t);
+            ClientGammaState.fullReset();
         }
     }
 
     @SubscribeEvent
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
-            Camera camera = event.getCamera();
-            Vec3 cam = camera.getPosition();
-            Frustum frustum = new Frustum(event.getProjectionMatrix(), event.getModelViewMatrix());
-            frustum.prepare(cam.x, cam.y, cam.z);
-            ClientVisibleZones.update(frustum, cam);
-            Vector3f look = camera.getLookVector();
-            Vector3f up = camera.getUpVector();
-            Vector3f left = camera.getLeftVector();
-            float m11 = event.getProjectionMatrix().m11();
-            float tanHalf = 1.0F / Math.max(1.0E-4F, Math.abs(m11));
-            Minecraft mc = Minecraft.getInstance();
-            int fw = mc == null ? 1 : Math.max(1, mc.getWindow().getWidth());
-            int fh = mc == null ? 1 : Math.max(1, mc.getWindow().getHeight());
-            ClientVisibleZones.updateCamera(look.x, look.y, look.z, up.x, up.y, up.z,
-                left.x, left.y, left.z, tanHalf, (float) fw / (float) fh);
+        try {
+            if (event.getStage() == RenderLevelStageEvent.Stage.AFTER_LEVEL) {
+                Camera camera = event.getCamera();
+                Vec3 cam = camera.getPosition();
+                Frustum frustum = new Frustum(event.getProjectionMatrix(), event.getModelViewMatrix());
+                frustum.prepare(cam.x, cam.y, cam.z);
+                ClientVisibleZones.update(frustum, cam);
+                Vector3f look = camera.getLookVector();
+                Vector3f up = camera.getUpVector();
+                Vector3f left = camera.getLeftVector();
+                float m11 = event.getProjectionMatrix().m11();
+                float tanHalf = 1.0F / Math.max(1.0E-4F, Math.abs(m11));
+                Minecraft mc = Minecraft.getInstance();
+                int fw = mc == null ? 1 : Math.max(1, mc.getWindow().getWidth());
+                int fh = mc == null ? 1 : Math.max(1, mc.getWindow().getHeight());
+                ClientVisibleZones.updateCamera(look.x, look.y, look.z, up.x, up.y, up.z,
+                    left.x, left.y, left.z, tanHalf, (float) fw / (float) fh);
+            }
+            ClientZoneOverlay.render(event);
+        } catch (Throwable t) {
+            logClientError("render", t);
         }
-        ClientZoneOverlay.render(event);
     }
 
     @SubscribeEvent

@@ -51,90 +51,125 @@ public final class GammaNetwork {
 
     private static void onAck(GammaAckPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) {
-                GammaManager.onClientAck(player, payload.active(), payload.visualApplied(), payload.disabledMod());
+            try {
+                if (context.player() instanceof ServerPlayer player) {
+                    GammaManager.onClientAck(player, payload.active(), payload.visualApplied(), payload.disabledMod());
+                }
+            } catch (Throwable ignored) {
+                // 单个回执异常不影响服务端 tick
             }
         });
     }
 
     private static void onZoneHint(ZoneHintPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ClientZoneMessages.show(payload);
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ClientZoneMessages.show(payload);
+                }
+            } catch (Throwable ignored) {
+                // 提示处理异常不影响客户端
             }
         });
     }
 
     private static void onBoostZones(BoostZonesPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ClientGammaState.setBoostZones(payload.zones());
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ClientGammaState.setBoostZones(payload.zones());
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onToggleHud(ToggleHudPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ClientHudLayer.toggleByPlayer();
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ClientHudLayer.toggleByPlayer();
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onHello(ClientHelloPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) {
-                // 能收到 hello 本身说明客户端装着本模组，不再额外依赖通道二次检查
-                GammaManager.onClientHello(player);
+            try {
+                if (context.player() instanceof ServerPlayer player) {
+                    // 能收到 hello 本身说明客户端装着本模组，不再额外依赖通道二次检查
+                    GammaManager.onClientHello(player);
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onGammaState(GammaStatePayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ClientGammaState.apply(
-                    payload.gamma(), payload.active(), payload.smooth(), payload.smoothSpeed(), payload.zoneName());
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ClientGammaState.apply(
+                        payload.gamma(), payload.active(), payload.smooth(), payload.smoothSpeed(), payload.zoneName());
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onOpenSettings(OpenZoneSettingsPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ZoneSettingsScreen.open(payload);
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ZoneSettingsScreen.open(payload);
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onUpdateSetting(UpdateZoneSettingPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) {
-                GammaManager.applySettingUpdate(player, payload.zoneId(), payload.key(), payload.value(), payload.text());
+            try {
+                if (context.player() instanceof ServerPlayer player) {
+                    GammaManager.applySettingUpdate(player, payload.zoneId(), payload.key(), payload.value(), payload.text());
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onNearbyZones(NearbyZonesPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ClientZoneOverlay.setBoxes(payload.boxes());
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ClientZoneOverlay.setBoxes(payload.boxes());
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onZoneList(ZoneListPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.flow() == PacketFlow.CLIENTBOUND) {
-                com.gammazone.client.ZoneManagerScreen.open(payload.entries());
+            try {
+                if (context.flow() == PacketFlow.CLIENTBOUND) {
+                    com.gammazone.client.ZoneManagerScreen.open(payload.entries());
+                }
+            } catch (Throwable ignored) {
             }
         });
     }
 
     private static void onManageAction(ZoneManageActionPayload payload, IPayloadContext context) {
         context.enqueueWork(() -> {
-            if (context.player() instanceof ServerPlayer player) {
-                GammaManager.handleManageAction(player, payload.zoneId(), payload.action());
+            try {
+                if (context.player() instanceof ServerPlayer player) {
+                    GammaManager.handleManageAction(player, payload.zoneId(), payload.action());
+                }
+            } catch (Throwable ignored) {
             }
         });
     }

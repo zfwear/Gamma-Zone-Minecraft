@@ -5,6 +5,7 @@ import com.gammazone.GammaManager;
 import com.gammazone.GammaNetwork.PromptStyle;
 import com.gammazone.GammaNetwork.ZoneHintPayload;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.logging.LogUtils;
 
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -14,6 +15,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.resources.ResourceLocation;
+import org.slf4j.Logger;
 
 /**
  * 进入/离开片区提示（客户端自定义提示层）。
@@ -30,7 +32,9 @@ public final class ClientZoneMessages {
     };
     private static final String LEGACY_CODES = "0123456789abcdefklmnor";
 
+    private static final Logger LOGGER = LogUtils.getLogger();
     private static volatile ActivePrompt active;
+    private static volatile boolean renderDisabled = false;
 
     private static final class ActivePrompt {
         final String text;
@@ -84,6 +88,18 @@ public final class ClientZoneMessages {
     }
 
     public static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+        if (renderDisabled) {
+            return;
+        }
+        try {
+            renderUnsafe(graphics, deltaTracker);
+        } catch (Throwable t) {
+            renderDisabled = true;
+            LOGGER.warn("[gammazone] 片区提示渲染异常，已禁用提示层（不会崩溃）", t);
+        }
+    }
+
+    private static void renderUnsafe(GuiGraphics graphics, DeltaTracker deltaTracker) {
         if (GammaClientConfig.DISABLE_MOD.get()) {
             return;
         }
