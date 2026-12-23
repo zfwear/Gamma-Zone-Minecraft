@@ -29,7 +29,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class IrisShaderPackNeutralLightMixin {
     @Inject(method = "<init>(Ljava/nio/file/Path;Ljava/util/Map;Lcom/google/common/collect/ImmutableList;Z)V",
             at = @At("HEAD"), remap = false)
-    private void gammazone$neutralizeBlocklight(Path path, Map<String, String> options,
+    private static void gammazone$neutralizeBlocklight(Path path, Map<String, String> options,
                                                 com.google.common.collect.ImmutableList profileIncludes,
                                                 boolean isDevelopment, CallbackInfo ci) {
         try {
