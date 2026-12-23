@@ -244,7 +244,9 @@ public final class SelfTest {
         GammaNetwork.PromptStyle testStyle = new GammaNetwork.PromptStyle(
             "server_pack:my_font", 4, 12, -20, 0.75F, false, true, true, false, 0.1F, 4.0F, 0.8F);
         GammaNetwork.OpenZoneSettingsPayload op = new GammaNetwork.OpenZoneSettingsPayload(
-            "z9", "大厅", 6.25F, false, 7.5F, true, false, false, true, true, 12, 1, "欢迎 %player%", testStyle,
+            "z9", "大厅", 6.25F, false, 7.5F, true, false, false, true, true, 12,
+            0.2F, 1.1F, 1.3F, 0.5F, 0.15F, true,
+            1, "欢迎 %player%", testStyle,
             -64, -64, -128, 100, 319, 200);
         GammaNetwork.OpenZoneSettingsPayload.STREAM_CODEC.encode(buf, op);
         GammaNetwork.OpenZoneSettingsPayload op2 = GammaNetwork.OpenZoneSettingsPayload.STREAM_CODEC.decode(buf);
@@ -252,8 +254,10 @@ public final class SelfTest {
         check(op2.displayName().equals("大厅") && op2.minY() == -64 && op2.maxY() == 319 && op2.maxZ() == 200
             && op2.shape() == 1 && op2.enterText().equals("欢迎 %player%")
             && !op2.announce() && !op2.leaveAnnounce() && op2.visibleBoost() && op2.noSpawn()
-            && op2.lightLevel() == 12 && op2.style().equals(testStyle),
-            "OpenZoneSettingsPayload fields intact");
+            && op2.lightLevel() == 12 && op2.style().equals(testStyle)
+            && op2.colorExposure() == 0.2F && op2.colorContrast() == 1.1F && op2.colorSaturation() == 1.3F
+            && op2.colorVibrance() == 0.5F && op2.colorTemp() == 0.15F && op2.aiEnhance(),
+            "OpenZoneSettingsPayload fields intact (incl. color fields)");
         buf.clear();
 
         GammaNetwork.UpdateZoneSettingPayload up = new GammaNetwork.UpdateZoneSettingPayload("z9", "speed", 6.5D);
@@ -548,6 +552,43 @@ public final class SelfTest {
         check(GammaManager.fallbackDecision(true, 4.0F, false, false, false, 31), "fallbackDecision: modded no ack past grace -> fallback");
 
         System.out.println();
+        // ===== P2 色彩片区：默认值、范围限制与 NBT 往返 =====
+        GammaRegion colorRegion = new GammaRegion("zc", "色彩测试", net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+            new BlockPos(0, 60, 0), new BlockPos(9, 70, 9), 4.0F, 0, 1L);
+        check(colorRegion.colorExposure == 0.0F && colorRegion.colorContrast == 1.0F
+            && colorRegion.colorSaturation == 1.0F && colorRegion.colorVibrance == 0.0F
+            && colorRegion.colorTemp == 0.0F && !colorRegion.aiEnhance, "color fields default neutral");
+        colorRegion.colorExposure = GammaRegion.clampColorExposure(5.0F);
+        colorRegion.colorContrast = GammaRegion.clampColorContrast(0.1F);
+        colorRegion.colorSaturation = GammaRegion.clampColorSaturation(9.0F);
+        colorRegion.colorVibrance = GammaRegion.clampColorVibrance(-2.0F);
+        colorRegion.colorTemp = GammaRegion.clampColorTemp(-9.0F);
+        colorRegion.aiEnhance = true;
+        check(colorRegion.colorExposure == 1.0F && colorRegion.colorContrast == 0.5F
+            && colorRegion.colorSaturation == 2.0F && colorRegion.colorVibrance == 0.0F
+            && colorRegion.colorTemp == -1.0F, "color field clamps");
+        GammaRegion colorLoaded = GammaRegion.load(colorRegion.save());
+        check(colorLoaded != null && colorLoaded.colorExposure == 1.0F && colorLoaded.colorContrast == 0.5F
+            && colorLoaded.colorSaturation == 2.0F && colorLoaded.colorVibrance == 0.0F
+            && colorLoaded.colorTemp == -1.0F && colorLoaded.aiEnhance, "color fields NBT round-trip");
+        CompoundTag legacyColor = colorRegion.save();
+        legacyColor.remove("colorExposure");
+        legacyColor.remove("colorContrast");
+        legacyColor.remove("colorSaturation");
+        legacyColor.remove("colorVibrance");
+        legacyColor.remove("colorTemp");
+        legacyColor.remove("aiEnhance");
+        GammaRegion colorLegacy = GammaRegion.load(legacyColor);
+        check(colorLegacy != null && colorLegacy.colorExposure == 0.0F && colorLegacy.colorContrast == 1.0F
+            && colorLegacy.colorSaturation == 1.0F && colorLegacy.colorVibrance == 0.0F
+            && colorLegacy.colorTemp == 0.0F && !colorLegacy.aiEnhance, "legacy NBT color defaults neutral");
+        GammaRegion colorCopy = new GammaRegion("zcc", "复制", net.minecraft.resources.ResourceLocation.parse("minecraft:overworld"),
+            new BlockPos(0, 60, 0), new BlockPos(4, 64, 4), 2.0F, 0, 2L);
+        colorRegion.copySettingsTo(colorCopy);
+        check(colorCopy.colorExposure == 1.0F && colorCopy.colorContrast == 0.5F
+            && colorCopy.colorSaturation == 2.0F && colorCopy.colorTemp == -1.0F && colorCopy.aiEnhance,
+            "copySettingsTo copies color fields");
+
         System.out.println("ALL PASSED: " + passed + " checks");
     }
 }

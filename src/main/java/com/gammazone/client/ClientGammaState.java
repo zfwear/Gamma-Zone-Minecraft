@@ -5,6 +5,7 @@ import java.util.List;
 
 import com.gammazone.GammaClientConfig;
 import com.gammazone.GammaManager;
+import com.gammazone.GammaRegion;
 import com.gammazone.GammaNetwork.BoostZone;
 import com.gammazone.client.mixin.OptionInstanceAccessor;
 
@@ -63,6 +64,22 @@ public final class ClientGammaState {
     private static float prevTickGamma = 1.0F;
     /** 每个可见提亮片区的逐 tick 平滑值：[0]=上一 tick，[1]=当前 tick。 */
     private static final java.util.Map<String, float[]> boostVisualGammas = new java.util.HashMap<>();
+    /** 片区内色彩增强目标参数（来自服务端，仅所在片区生效）。 */
+    private static volatile float serverColorExposure = 0.0F;
+    private static volatile float serverColorContrast = 1.0F;
+    private static volatile float serverColorSaturation = 1.0F;
+    private static volatile float serverColorVibrance = 0.0F;
+    private static volatile float serverColorTemp = 0.0F;
+    private static volatile boolean serverAiEnhance = false;
+    /** 色彩增强当前混合强度（0 = 关闭，1 = 完全按片区参数）；离开片区时平滑淡出。 */
+    private static float colorMix = 0.0F;
+    private static float prevColorMix = 0.0F;
+    /** 淡出期间保留的最后一组片区色彩参数。 */
+    private static float heldColorExposure = 0.0F;
+    private static float heldColorContrast = 1.0F;
+    private static float heldColorSaturation = 1.0F;
+    private static float heldColorVibrance = 0.0F;
+    private static float heldColorTemp = 0.0F;
 
     /**
      * 专用于覆盖的 OptionInstance。构造时借用 UnitDouble 仅满足构造参数；
@@ -102,7 +119,8 @@ public final class ClientGammaState {
     /** 服务端状态同步：active=true 表示处于片区内，gamma 为目标伽马，zoneName 为片区显示名。 */
     public static void apply(float newTarget, boolean active, boolean smooth, float speed, String newZoneName,
                               int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
-                              int lightLevel) {
+                              int lightLevel, float colorExposure, float colorContrast, float colorSaturation,
+                              float colorVibrance, float colorTemp, boolean aiEnhance) {
         serverAck = true;
         if (GammaClientConfig.DISABLE_MOD.get()) {
             return;
@@ -120,6 +138,17 @@ public final class ClientGammaState {
         serverMaxX = active ? maxX : 0;
         serverMaxY = active ? maxY : 0;
         serverMaxZ = active ? maxZ : 0;
+        serverColorExposure = active ? GammaRegion.clampColorExposure(colorExposure) : 0.0F;
+        serverColorContrast = active ? GammaRegion.clampColorContrast(colorContrast) : 1.0F;
+        serverColorSaturation = active ? GammaRegion.clampColorSaturation(colorSaturation) : 1.0F;
+        serverColorVibrance = active ? GammaRegion.clampColorVibrance(colorVibrance) : 0.0F;
+        serverColorTemp = active ? GammaRegion.clampColorTemp(colorTemp) : 0.0F;
+        serverAiEnhance = active && aiEnhance;
+    }
+
+    /** 服务端同步的片区是否启用了 AI 自动亮度与色彩。 */
+    public static boolean isAiEnhanceEnabled() {
+        return serverActive && serverAiEnhance;
     }
 
     public static void setBoostZones(List<BoostZone> zones) {
@@ -162,10 +191,64 @@ public final class ClientGammaState {
     /** 客户端每 tick 调用一次（20 次/秒）：推进过渡并在 tick 前后记录插值起点。 */
     public static void tick() {
         float before = currentGamma;
+        prevColorMix = colorMix;
         tickInternal();
         prevTickGamma = before;
         updateBoostVisualGammas();
         updateVirtualLightZones();
+        updateColorMix();
+    }
+
+    private static boolean hasColorEffect() {
+        return serverAiEnhance
+            || Math.abs(serverColorExposure) > 1.0E-3F
+            || Math.abs(serverColorContrast - 1.0F) > 1.0E-3F
+            || Math.abs(serverColorSaturation - 1.0F) > 1.0E-3F
+            || Math.abs(serverColorVibrance) > 1.0E-3F
+            || Math.abs(serverColorTemp) > 1.0E-3F;
+    }
+
+    private static void updateColorMix() {
+        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get()) {
+            colorMix = 0.0F;
+            return;
+        }
+        boolean wanted = serverActive && hasColorEffect();
+        if (wanted) {
+            heldColorExposure = serverColorExposure;
+            heldColorContrast = serverColorContrast;
+            heldColorSaturation = serverColorSaturation;
+            heldColorVibrance = serverColorVibrance;
+            heldColorTemp = serverColorTemp;
+        }
+        float target = wanted ? 1.0F : 0.0F;
+        if (Math.abs(colorMix - target) < 1.0E-4F) {
+            colorMix = target;
+            return;
+        }
+        float speed = (serverSmooth && serverSpeed > 0.0F) ? serverSpeed : 8.0F;
+        float step = Math.max(0.02F, speed / 20.0F);
+        if (colorMix < target) {
+            colorMix = Math.min(target, colorMix + step);
+        } else {
+            colorMix = Math.max(target, colorMix - step);
+        }
+    }
+
+    /** 当前是否需要执行片区内色彩调色（按帧插值后）。 */
+    public static boolean isColorActive(float partialTick) {
+        float p = Math.max(0.0F, Math.min(1.0F, partialTick));
+        float mix = prevColorMix + (colorMix - prevColorMix) * p;
+        return mix > 0.005F;
+    }
+
+    /**
+     * 渲染用色彩参数：[0]=曝光(EV) [1]=对比度 [2]=饱和度 [3]=鲜艳度 [4]=色温 [5]=混合强度(0~1)。
+     */
+    public static float[] getRenderColor(float partialTick) {
+        float p = Math.max(0.0F, Math.min(1.0F, partialTick));
+        float mix = prevColorMix + (colorMix - prevColorMix) * p;
+        return new float[]{heldColorExposure, heldColorContrast, heldColorSaturation, heldColorVibrance, heldColorTemp, mix};
     }
 
     /**
@@ -406,6 +489,19 @@ public final class ClientGammaState {
         serverShape = 0;
         serverLightLevel = 0;
         serverMinX = serverMinY = serverMinZ = serverMaxX = serverMaxY = serverMaxZ = 0;
+        serverColorExposure = 0.0F;
+        serverColorContrast = 1.0F;
+        serverColorSaturation = 1.0F;
+        serverColorVibrance = 0.0F;
+        serverColorTemp = 0.0F;
+        serverAiEnhance = false;
+        colorMix = 0.0F;
+        prevColorMix = 0.0F;
+        heldColorExposure = 0.0F;
+        heldColorContrast = 1.0F;
+        heldColorSaturation = 1.0F;
+        heldColorVibrance = 0.0F;
+        heldColorTemp = 0.0F;
         lastLightSig = "";
         ClientVirtualLight.clear();
     }

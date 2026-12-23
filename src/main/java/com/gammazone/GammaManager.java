@@ -69,6 +69,12 @@ public final class GammaManager {
         String lastSentZone = "";
         int lastSentShape;
         int lastSentLightLevel;
+        float lastSentColorExposure;
+        float lastSentColorContrast = 1.0F;
+        float lastSentColorSaturation = 1.0F;
+        float lastSentColorVibrance;
+        float lastSentColorTemp;
+        boolean lastSentAiEnhance;
         int lastSentMinX;
         int lastSentMinY;
         int lastSentMinZ;
@@ -347,6 +353,12 @@ public final class GammaManager {
             String zoneName = active ? region.displayName() : "";
             int shape = active ? region.shape.ordinal() : 0;
             int lightLevel = active ? region.lightLevel : 0;
+            float colorExposure = active ? region.colorExposure : 0.0F;
+            float colorContrast = active ? region.colorContrast : 1.0F;
+            float colorSaturation = active ? region.colorSaturation : 1.0F;
+            float colorVibrance = active ? region.colorVibrance : 0.0F;
+            float colorTemp = active ? region.colorTemp : 0.0F;
+            boolean aiEnhance = active && region.aiEnhance;
             int minX = active ? region.min.getX() : 0;
             int minY = active ? region.min.getY() : 0;
             int minZ = active ? region.min.getZ() : 0;
@@ -360,11 +372,18 @@ public final class GammaManager {
                     || !Objects.equals(st.lastSentZone, zoneName)
                     || st.lastSentShape != shape
                     || st.lastSentLightLevel != lightLevel
+                    || Math.abs(st.lastSentColorExposure - colorExposure) > 1.0E-4F
+                    || Math.abs(st.lastSentColorContrast - colorContrast) > 1.0E-4F
+                    || Math.abs(st.lastSentColorSaturation - colorSaturation) > 1.0E-4F
+                    || Math.abs(st.lastSentColorVibrance - colorVibrance) > 1.0E-4F
+                    || Math.abs(st.lastSentColorTemp - colorTemp) > 1.0E-4F
+                    || st.lastSentAiEnhance != aiEnhance
                     || st.lastSentMinX != minX || st.lastSentMinY != minY || st.lastSentMinZ != minZ
                     || st.lastSentMaxX != maxX || st.lastSentMaxY != maxY || st.lastSentMaxZ != maxZ))) {
                 if (hasClientChannel(player, GammaStatePayload.TYPE)) {
                     PacketDistributor.sendToPlayer(player, new GammaStatePayload(gamma, active, smooth, speed, zoneName,
-                        shape, minX, minY, minZ, maxX, maxY, maxZ, lightLevel));
+                        shape, minX, minY, minZ, maxX, maxY, maxZ, lightLevel,
+                        colorExposure, colorContrast, colorSaturation, colorVibrance, colorTemp, aiEnhance));
                 }
                 st.sentOnce = true;
                 st.lastSentActive = active;
@@ -374,6 +393,12 @@ public final class GammaManager {
                 st.lastSentZone = zoneName;
                 st.lastSentShape = shape;
                 st.lastSentLightLevel = lightLevel;
+                st.lastSentColorExposure = colorExposure;
+                st.lastSentColorContrast = colorContrast;
+                st.lastSentColorSaturation = colorSaturation;
+                st.lastSentColorVibrance = colorVibrance;
+                st.lastSentColorTemp = colorTemp;
+                st.lastSentAiEnhance = aiEnhance;
                 st.lastSentMinX = minX;
                 st.lastSentMinY = minY;
                 st.lastSentMinZ = minZ;
@@ -787,6 +812,48 @@ public final class GammaManager {
                 int v = GammaRegion.clampLightLevel((int) Math.round(value));
                 if (region.lightLevel != v) {
                     region.lightLevel = v;
+                    changed = true;
+                }
+            }
+            case "color_exposure" -> {
+                float v = GammaRegion.clampColorExposure((float) value);
+                if (Math.abs(region.colorExposure - v) > 1.0E-4F) {
+                    region.colorExposure = v;
+                    changed = true;
+                }
+            }
+            case "color_contrast" -> {
+                float v = GammaRegion.clampColorContrast((float) value);
+                if (Math.abs(region.colorContrast - v) > 1.0E-4F) {
+                    region.colorContrast = v;
+                    changed = true;
+                }
+            }
+            case "color_saturation" -> {
+                float v = GammaRegion.clampColorSaturation((float) value);
+                if (Math.abs(region.colorSaturation - v) > 1.0E-4F) {
+                    region.colorSaturation = v;
+                    changed = true;
+                }
+            }
+            case "color_vibrance" -> {
+                float v = GammaRegion.clampColorVibrance((float) value);
+                if (Math.abs(region.colorVibrance - v) > 1.0E-4F) {
+                    region.colorVibrance = v;
+                    changed = true;
+                }
+            }
+            case "color_temp" -> {
+                float v = GammaRegion.clampColorTemp((float) value);
+                if (Math.abs(region.colorTemp - v) > 1.0E-4F) {
+                    region.colorTemp = v;
+                    changed = true;
+                }
+            }
+            case "ai_enhance" -> {
+                boolean v = value >= 0.5D;
+                if (region.aiEnhance != v) {
+                    region.aiEnhance = v;
                     changed = true;
                 }
             }

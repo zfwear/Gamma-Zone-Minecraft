@@ -114,6 +114,18 @@ public final class GammaRegion {
     public boolean noSpawn = false;
     /** 虚拟补光等级：0 = 按伽马自动换算，1~15 = 手动指定片区内统一的方块光照等级。 */
     public int lightLevel = 0;
+    /** 色彩增强：曝光补偿（EV，-1.0 ~ 1.0，0 = 不变）。 */
+    public float colorExposure = 0.0F;
+    /** 色彩增强：对比度（0.50 ~ 1.50，1.0 = 不变）。 */
+    public float colorContrast = 1.0F;
+    /** 色彩增强：饱和度（0.00 ~ 2.00，1.0 = 不变）。 */
+    public float colorSaturation = 1.0F;
+    /** 色彩增强：鲜艳度（0.00 ~ 1.00，0 = 关闭；对低饱和颜色提升更多）。 */
+    public float colorVibrance = 0.0F;
+    /** 色彩增强：色温（-1.00 冷 ~ 1.00 暖，0 = 不变）。 */
+    public float colorTemp = 0.0F;
+    /** AI 自动亮度与色彩（需要客户端允许 NPU；未接通时不影响手动色彩参数）。 */
+    public boolean aiEnhance = false;
     /** 自定义进入提示字体 ID（空或 minecraft:default = 默认字体；可用资源包/模组提供的 namespace:font_id）。 */
     public String enterFont = "";
     /** 进入提示屏幕对齐位置（PromptAnchor 序号，默认顶部居中）。 */
@@ -279,6 +291,26 @@ public final class GammaRegion {
         return Math.max(0, Math.min(15, v));
     }
 
+    public static float clampColorExposure(float v) {
+        return Float.isFinite(v) ? Math.max(-1.0F, Math.min(1.0F, v)) : 0.0F;
+    }
+
+    public static float clampColorContrast(float v) {
+        return Float.isFinite(v) ? Math.max(0.5F, Math.min(1.5F, v)) : 1.0F;
+    }
+
+    public static float clampColorSaturation(float v) {
+        return Float.isFinite(v) ? Math.max(0.0F, Math.min(2.0F, v)) : 1.0F;
+    }
+
+    public static float clampColorVibrance(float v) {
+        return Float.isFinite(v) ? Math.max(0.0F, Math.min(1.0F, v)) : 0.0F;
+    }
+
+    public static float clampColorTemp(float v) {
+        return Float.isFinite(v) ? Math.max(-1.0F, Math.min(1.0F, v)) : 0.0F;
+    }
+
     public static float clampEnterFade(float v) {
         if (!Float.isFinite(v)) {
             return 0.0F;
@@ -330,6 +362,12 @@ public final class GammaRegion {
         target.visibleBoost = this.visibleBoost;
         target.noSpawn = this.noSpawn;
         target.lightLevel = this.lightLevel;
+        target.colorExposure = this.colorExposure;
+        target.colorContrast = this.colorContrast;
+        target.colorSaturation = this.colorSaturation;
+        target.colorVibrance = this.colorVibrance;
+        target.colorTemp = this.colorTemp;
+        target.aiEnhance = this.aiEnhance;
         target.shape = this.shape;
         target.enterText = this.enterText;
         target.enterCommand = this.enterCommand;
@@ -385,6 +423,12 @@ public final class GammaRegion {
         tag.putBoolean("visibleBoost", visibleBoost);
         tag.putBoolean("noSpawn", noSpawn);
         tag.putInt("lightLevel", lightLevel);
+        tag.putFloat("colorExposure", colorExposure);
+        tag.putFloat("colorContrast", colorContrast);
+        tag.putFloat("colorSaturation", colorSaturation);
+        tag.putFloat("colorVibrance", colorVibrance);
+        tag.putFloat("colorTemp", colorTemp);
+        tag.putBoolean("aiEnhance", aiEnhance);
         tag.putString("enterFont", enterFont);
         tag.putInt("enterAnchor", enterAnchor);
         tag.putInt("enterOffsetX", enterOffsetX);
@@ -445,6 +489,13 @@ public final class GammaRegion {
         region.visibleBoost = tag.getBoolean("visibleBoost");
         region.noSpawn = tag.getBoolean("noSpawn");
         region.lightLevel = Math.max(0, Math.min(15, tag.getInt("lightLevel")));
+        // 1.3.0 色彩字段（旧存档缺失时保持中性默认值）
+        region.colorExposure = tag.contains("colorExposure") ? clampColorExposure(tag.getFloat("colorExposure")) : 0.0F;
+        region.colorContrast = tag.contains("colorContrast") ? clampColorContrast(tag.getFloat("colorContrast")) : 1.0F;
+        region.colorSaturation = tag.contains("colorSaturation") ? clampColorSaturation(tag.getFloat("colorSaturation")) : 1.0F;
+        region.colorVibrance = tag.contains("colorVibrance") ? clampColorVibrance(tag.getFloat("colorVibrance")) : 0.0F;
+        region.colorTemp = tag.contains("colorTemp") ? clampColorTemp(tag.getFloat("colorTemp")) : 0.0F;
+        region.aiEnhance = tag.contains("aiEnhance") && tag.getBoolean("aiEnhance");
         region.enterFont = normalizeFontId(tag.getString("enterFont"));
         region.enterAnchor = PromptAnchor.clampOrdinal(tag.contains("enterAnchor") ? tag.getInt("enterAnchor") : PromptAnchor.TOP_CENTER.ordinal());
         region.enterOffsetX = clampEnterOffset(tag.getInt("enterOffsetX"));

@@ -1,0 +1,15 @@
+{
+    "vertex": "gammazone_grade",
+    "fragment": "gammazone_grade",
+    "samplers": [
+        { "name": "Sampler0" }
+    ],
+    "uniforms": [
+        { "name": "Exposure", "type": "float", "count": 1, "values": [0] },
+        { "name": "Contrast", "type": "float", "count": 1, "values": [1] },
+        { "name": "Saturation", "type": "float", "count": 1, "values": [1] },
+        { "name": "Vibrance", "type": "float", "count": 1, "values": [0] },
+        { "name": "Temperature", "type": "float", "count": 1, "values": [0] },
+        { "name": "Strength", "type": "float", "count": 1, "values": [0] }
+    ]
+}

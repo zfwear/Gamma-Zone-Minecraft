@@ -96,6 +96,24 @@ public final class GammaCommands {
                     .then(Commands.literal("lightlevel")
                         .then(Commands.argument("value", IntegerArgumentType.integer(0, 15))
                             .executes(GammaCommands::setLightLevel)))
+                    .then(Commands.literal("colorexposure")
+                        .then(Commands.argument("value", FloatArgumentType.floatArg(-1.0F, 1.0F))
+                            .executes(ctx -> setColor(ctx, "exposure"))))
+                    .then(Commands.literal("colorcontrast")
+                        .then(Commands.argument("value", FloatArgumentType.floatArg(0.5F, 1.5F))
+                            .executes(ctx -> setColor(ctx, "contrast"))))
+                    .then(Commands.literal("colorsaturation")
+                        .then(Commands.argument("value", FloatArgumentType.floatArg(0.0F, 2.0F))
+                            .executes(ctx -> setColor(ctx, "saturation"))))
+                    .then(Commands.literal("colorvibrance")
+                        .then(Commands.argument("value", FloatArgumentType.floatArg(0.0F, 1.0F))
+                            .executes(ctx -> setColor(ctx, "vibrance"))))
+                    .then(Commands.literal("colortemp")
+                        .then(Commands.argument("value", FloatArgumentType.floatArg(-1.0F, 1.0F))
+                            .executes(ctx -> setColor(ctx, "temp"))))
+                    .then(Commands.literal("ai")
+                        .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "ai", true)))
+                        .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "ai", false))))
                     .then(Commands.literal("enterfont")
                         .then(Commands.argument("font", StringArgumentType.word())
                             .executes(GammaCommands::setEnterFont)))
@@ -158,6 +176,22 @@ public final class GammaCommands {
         return value ? "开" : "关";
     }
 
+    private static String describeColor(GammaRegion r) {
+        if (!r.aiEnhance && Math.abs(r.colorExposure) < 1.0E-3F && Math.abs(r.colorContrast - 1.0F) < 1.0E-3F
+            && Math.abs(r.colorSaturation - 1.0F) < 1.0E-3F && Math.abs(r.colorVibrance) < 1.0E-3F
+            && Math.abs(r.colorTemp) < 1.0E-3F) {
+            return "关";
+        }
+        StringBuilder s = new StringBuilder();
+        if (r.aiEnhance) s.append("AI开 ");
+        if (Math.abs(r.colorExposure) >= 1.0E-3F) s.append("曝光").append(GammaManager.formatGamma(r.colorExposure)).append(" ");
+        if (Math.abs(r.colorContrast - 1.0F) >= 1.0E-3F) s.append("对比").append(GammaManager.formatGamma(r.colorContrast)).append(" ");
+        if (Math.abs(r.colorSaturation - 1.0F) >= 1.0E-3F) s.append("饱和").append(GammaManager.formatGamma(r.colorSaturation)).append(" ");
+        if (Math.abs(r.colorVibrance) >= 1.0E-3F) s.append("鲜艳").append(GammaManager.formatGamma(r.colorVibrance)).append(" ");
+        if (Math.abs(r.colorTemp) >= 1.0E-3F) s.append("色温").append(GammaManager.formatGamma(r.colorTemp)).append(" ");
+        return s.toString().trim();
+    }
+
     private static Component describe(GammaRegion r, String prefix) {
         StringBuilder sb = new StringBuilder();
         sb.append(prefix).append("§e").append(r.displayName())
@@ -172,7 +206,10 @@ public final class GammaCommands {
             .append(" §7| §r离开提示 ").append(onOff(r.leaveAnnounce))
             .append(" §7| §r视野提亮 ").append(onOff(r.visibleBoost))
             .append(" §7| §r防刷怪 ").append(onOff(r.noSpawn))
-            .append(" §7| §r虚拟补光 ").append(r.lightLevel <= 0 ? "自动" : String.valueOf(r.lightLevel));
+            .append(" §7| §r虚拟补光 ").append(r.lightLevel <= 0
+                ? "自动(" + Math.max(1, Math.min(15, Math.round((r.gamma - 1.0F) * 4.0F))) + ")"
+                : String.valueOf(r.lightLevel))
+            .append(" §7| §r色彩 ").append(describeColor(r));
         if (!r.enterText.isEmpty() || !r.enterCommand.isEmpty() || !r.leaveCommand.isEmpty()) {
             sb.append(" §7| §r自定义：");
             if (!r.enterText.isEmpty()) {
@@ -530,6 +567,10 @@ public final class GammaCommands {
                 r.noSpawn = on;
                 msg = "片区 " + r.displayName() + " 防刷怪：" + onOff(on);
             }
+            case "ai" -> {
+                r.aiEnhance = on;
+                msg = "片区 " + r.displayName() + " AI 自动亮度与色彩：" + onOff(on);
+            }
             case "fullheight" -> {
                 if (r.fullHeight == on) {
                     final String already = "片区 " + r.displayName() + " 选取全部高度已是 " + onOff(on) + "，范围 " + r.boundsString();
@@ -578,6 +619,53 @@ public final class GammaCommands {
         GammaManager.refreshAll(server);
         final String shown = v <= 0 ? "自动（按伽马换算）" : String.valueOf(v);
         src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 虚拟补光等级：" + shown), true);
+        return 1;
+    }
+
+    private static int setColor(CommandContext<CommandSourceStack> ctx, String what) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        float v = FloatArgumentType.getFloat(ctx, "value");
+        String label;
+        float shown;
+        switch (what) {
+            case "exposure" -> {
+                r.colorExposure = GammaRegion.clampColorExposure(v);
+                label = "曝光补偿(EV)";
+                shown = r.colorExposure;
+            }
+            case "contrast" -> {
+                r.colorContrast = GammaRegion.clampColorContrast(v);
+                label = "对比度";
+                shown = r.colorContrast;
+            }
+            case "saturation" -> {
+                r.colorSaturation = GammaRegion.clampColorSaturation(v);
+                label = "饱和度";
+                shown = r.colorSaturation;
+            }
+            case "vibrance" -> {
+                r.colorVibrance = GammaRegion.clampColorVibrance(v);
+                label = "鲜艳度";
+                shown = r.colorVibrance;
+            }
+            case "temp" -> {
+                r.colorTemp = GammaRegion.clampColorTemp(v);
+                label = "色温(-冷/+暖)";
+                shown = r.colorTemp;
+            }
+            default -> {
+                return 0;
+            }
+        }
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        final String msg = "片区 " + r.displayName() + " " + label + "：" + GammaManager.formatGamma(shown);
+        src.sendSuccess(() -> Component.literal(msg), true);
         return 1;
     }
 

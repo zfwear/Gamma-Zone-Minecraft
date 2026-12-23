@@ -1,26 +1,30 @@
 package com.gammazone.client;
 
-import java.util.List;
 import java.util.Collections;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.PriorityQueue;
+import java.util.Set;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.SectionPos;
 
 /**
- * 客户端侧“虚拟补光”。
+ * 客户端侧“虚拟环境光”（虚拟补光 2.0）。
  *
  * <p>不改服务器世界、不放任何光源方块，只在客户端把片区范围内读取到的方块光照等级抬上去，
- * 让原版光照贴图和光影包用各自真实的光照计算把暗处照亮。效果接近在片区里放了柔和光源：
- * 白天有天空光不太受影响，夜晚、室内背光面和光影暗角会明显更清晰；没有全屏后处理，不会重影，也几乎不占额外 GPU。</p>
+ * 让原版光照贴图和光影包用各自真实的光照计算把暗处照亮。只改方块光层，天空光/太阳直射/体积光保持不变。</p>
+ *
+ * <p>2.0 重写重建调度：距离优先队列、按版本戳去重、玩家移动时懒加载附近扇区、每 tick 限量重建；
+ * 不再把整片全高区域一次性塞进队列，也不会在队列满时丢弃后面的片区。</p>
  */
 public final class ClientVirtualLight {
     /** 单个补光片区：世界包围盒（max 为开区间）、形状、目标方块光照等级（1~15）。 */
     public static final class LightZone {
         final double minX, minY, minZ, maxX, maxY, maxZ;
         final int shape;
-        /** 片区内统一的方块光等级（1~14，低于白天天空光 15，不会盖过白天光照/丁达尔光效）。 */
+        /** 片区内统一的方块光等级（1~15，满级 15 在 MakeUp 下约为满火把光亮度）。 */
         final int level;
         /** 只在外圈做很短的边缘淡出，片区内亮度基本恒定。 */
         final double fade;
@@ -38,7 +42,7 @@ public final class ClientVirtualLight {
             this.maxY = maxY;
             this.maxZ = maxZ;
             this.shape = shape;
-            int lvl = overrideLevel > 0 ? overrideLevel : Math.round((gamma - 1.0F) * 4.0F);
+            int lvl = overrideLevel > 0 ? overrideLevel : autoLevelForGamma(gamma);
             this.level = Math.max(1, Math.min(15, lvl));
             double sx = maxX - minX;
             double sy = maxY - minY;
@@ -56,6 +60,10 @@ public final class ClientVirtualLight {
 
         public String sig() {
             return sig;
+        }
+
+        public int level() {
+            return level;
         }
 
         boolean intersectsSection(int sx, int sy, int sz) {
@@ -92,7 +100,7 @@ public final class ClientVirtualLight {
 
         /**
          * 计算方块处应得的方块光照等级：整个片区体积内（X/Y/Z 三轴）统一为同一个等级，
-         * 只在边缘 1~2.5 格做平滑淡出；白天天空光仍占主导，不影响太阳光/丁达尔光效。
+         * 只在边缘 1~2.5 格做平滑淡出。
          */
         int apply(int bx, int by, int bz, int original) {
             if (level <= original) {
@@ -115,6 +123,15 @@ public final class ClientVirtualLight {
         }
     }
 
+    /** 自动补光等级：按伽马换算，伽马 >= 4.75 达到 15（满级）。 */
+    public static int autoLevelForGamma(float gamma) {
+        if (!(gamma > 1.0F)) {
+            return 1;
+        }
+        int lvl = Math.round((gamma - 1.0F) * 4.0F);
+        return Math.max(1, Math.min(15, lvl));
+    }
+
     private static final class Snapshot {
         final List<LightZone> zones;
         final int version;
@@ -125,12 +142,24 @@ public final class ClientVirtualLight {
         }
     }
 
+    private static final Object LOCK = new Object();
     private static volatile Snapshot snapshot = new Snapshot(Collections.emptyList(), 0);
     private static volatile int nextVersion = 1;
-    private static final ConcurrentLinkedQueue<Long> dirtySections = new ConcurrentLinkedQueue<>();
-    private static final java.util.Set<Long> queuedSections = ConcurrentHashMap.newKeySet();
-    private static final int MAX_QUEUED = 6000;
-    private static final int REMESH_BUDGET_PER_TICK = 10;
+
+    /** 待重建扇区队列：按与玩家的距离优先（近处先重建）。 */
+    private static final PriorityQueue<Long> dirtyQueue = new PriorityQueue<>(Comparator.comparingLong(ClientVirtualLight::distanceKey));
+    private static final Set<Long> queued = new HashSet<>();
+    /** 每 tick 重建上限；队列里有几千个扇区时也只会按此预算慢慢消耗，不会卡顿。 */
+    private static final int REMESH_BUDGET_PER_TICK = 12;
+    private static final int MAX_QUEUED = 12000;
+    /** 懒加载时每次把玩家附近多少区块范围内的受影响扇区加入队列。 */
+    private static final int LAZY_RADIUS_CHUNKS = 8;
+
+    private static volatile int playerSx;
+    private static volatile int playerSy;
+    private static volatile int playerSz;
+    private static long lastPlayerSectionKey = Long.MIN_VALUE;
+    private static int lastRenderDistance = -1;
 
     private ClientVirtualLight() {
     }
@@ -165,7 +194,7 @@ public final class ClientVirtualLight {
         return false;
     }
 
-    /** 更新补光片区列表；有变化时把新旧片区附近的已加载区块加入重建队列。 */
+    /** 更新补光片区列表；有变化时把新旧片区附近的已加载扇区加入重建队列（近处优先）。 */
     public static void setZones(List<LightZone> newZones) {
         List<LightZone> list = (newZones == null || newZones.isEmpty())
             ? Collections.emptyList() : List.copyOf(newZones);
@@ -174,14 +203,27 @@ public final class ClientVirtualLight {
             return;
         }
         snapshot = new Snapshot(list, nextVersion++);
-        enqueueSections(old.zones);
-        enqueueSections(list);
+        synchronized (LOCK) {
+            enqueueSections(old.zones, Integer.MAX_VALUE);
+            enqueueSections(list, Integer.MAX_VALUE);
+        }
     }
 
     public static void clear() {
         snapshot = new Snapshot(Collections.emptyList(), nextVersion++);
-        dirtySections.clear();
-        queuedSections.clear();
+        synchronized (LOCK) {
+            dirtyQueue.clear();
+            queued.clear();
+            lastPlayerSectionKey = Long.MIN_VALUE;
+            lastRenderDistance = -1;
+        }
+    }
+
+    /** 当前待重建扇区数量（诊断命令用）。 */
+    public static int queuedCount() {
+        synchronized (LOCK) {
+            return queued.size();
+        }
     }
 
     private static boolean sameZones(List<LightZone> a, List<LightZone> b) {
@@ -196,7 +238,18 @@ public final class ClientVirtualLight {
         return true;
     }
 
-    private static void enqueueSections(List<LightZone> zones) {
+    private static long distanceKey(long key) {
+        int sx = SectionPos.x(key);
+        int sy = SectionPos.y(key);
+        int sz = SectionPos.z(key);
+        long dx = sx - playerSx;
+        long dz = sz - playerSz;
+        long dy = sy - playerSy;
+        return dx * dx + dz * dz + dy * dy / 2L;
+    }
+
+    /** 把与这些片区相交、且在玩家附近的已加载扇区加入重建队列。 */
+    private static void enqueueSections(List<LightZone> zones, int radiusOverride) {
         if (zones.isEmpty()) {
             return;
         }
@@ -205,31 +258,42 @@ public final class ClientVirtualLight {
             return;
         }
         int rd = Math.max(2, mc.options.renderDistance().get()) + 2;
-        int playerCx = SectionPos.blockToSectionCoord(mc.player.blockPosition().getX());
-        int playerCz = SectionPos.blockToSectionCoord(mc.player.blockPosition().getZ());
+        int radius = Math.max(2, Math.min(rd, radiusOverride == Integer.MAX_VALUE ? rd : radiusOverride));
+        int playerBlockX = mc.player.blockPosition().getX();
+        int playerBlockY = mc.player.blockPosition().getY();
+        int playerBlockZ = mc.player.blockPosition().getZ();
+        playerSx = SectionPos.blockToSectionCoord(playerBlockX);
+        playerSy = SectionPos.blockToSectionCoord(playerBlockY);
+        playerSz = SectionPos.blockToSectionCoord(playerBlockZ);
+        int minSectionY = SectionPos.blockToSectionCoord(mc.level.getMinBuildHeight());
+        int maxSectionY = SectionPos.blockToSectionCoord(mc.level.getMaxBuildHeight() - 1);
+
+        outer:
         for (LightZone z : zones) {
-            int minSx = Math.floorDiv((int) Math.floor(z.minX) - 1, 16);
-            int maxSx = Math.floorDiv((int) Math.ceil(z.maxX) + 1, 16);
-            int minSy = Math.floorDiv((int) Math.floor(z.minY) - 1, 16);
-            int maxSy = Math.floorDiv((int) Math.ceil(z.maxY) + 1, 16);
-            int minSz = Math.floorDiv((int) Math.floor(z.minZ) - 1, 16);
-            int maxSz = Math.floorDiv((int) Math.ceil(z.maxZ) + 1, 16);
-            minSx = Math.max(minSx, playerCx - rd);
-            maxSx = Math.min(maxSx, playerCx + rd);
-            minSz = Math.max(minSz, playerCz - rd);
-            maxSz = Math.min(maxSz, playerCz + rd);
+            int minSx = Math.max(Math.floorDiv((int) Math.floor(z.minX) - 1, 16), playerSx - radius);
+            int maxSx = Math.min(Math.floorDiv((int) Math.ceil(z.maxX) + 1, 16), playerSx + radius);
+            int minSz = Math.max(Math.floorDiv((int) Math.floor(z.minZ) - 1, 16), playerSz - radius);
+            int maxSz = Math.min(Math.floorDiv((int) Math.ceil(z.maxZ) + 1, 16), playerSz + radius);
+            int minSy = Math.max(Math.floorDiv((int) Math.floor(z.minY) - 1, 16), minSectionY);
+            int maxSy = Math.min(Math.floorDiv((int) Math.ceil(z.maxY) + 1, 16), maxSectionY);
+            if (minSx > maxSx || minSy > maxSy || minSz > maxSz) {
+                continue;
+            }
             for (int sx = minSx; sx <= maxSx; sx++) {
                 for (int sz = minSz; sz <= maxSz; sz++) {
                     if (mc.level.getChunkSource().getChunkNow(sx, sz) == null) {
                         continue;
                     }
                     for (int sy = minSy; sy <= maxSy; sy++) {
-                        if (queuedSections.size() >= MAX_QUEUED) {
-                            return;
+                        if (!z.intersectsSection(sx, sy, sz)) {
+                            continue;
+                        }
+                        if (queued.size() >= MAX_QUEUED) {
+                            break outer;
                         }
                         long key = SectionPos.asLong(sx, sy, sz);
-                        if (queuedSections.add(key)) {
-                            dirtySections.add(key);
+                        if (queued.add(key)) {
+                            dirtyQueue.add(key);
                         }
                     }
                 }
@@ -237,25 +301,42 @@ public final class ClientVirtualLight {
         }
     }
 
-    /** 客户端每 tick 调用：限量标记少量区块重新构建网格，避免一次性卡顿。 */
+    /** 客户端每 tick 调用：玩家换了扇区或视距变化时补入附近扇区，并限量按距离重建。 */
     public static void drainRemesh(Minecraft mc) {
-        if (mc == null || mc.level == null || mc.levelRenderer == null || dirtySections.isEmpty()) {
+        if (mc == null || mc.level == null || mc.levelRenderer == null) {
             return;
         }
-        int budget = REMESH_BUDGET_PER_TICK;
-        Long key;
-        while (budget-- > 0 && (key = dirtySections.poll()) != null) {
-            queuedSections.remove(key);
-            int sx = SectionPos.x(key);
-            int sy = SectionPos.y(key);
-            int sz = SectionPos.z(key);
-            if (mc.level.getChunkSource().getChunkNow(sx, sz) == null) {
-                continue;
+        if (!hasZones()) {
+            return;
+        }
+        synchronized (LOCK) {
+            if (mc.player != null) {
+                playerSx = SectionPos.blockToSectionCoord(mc.player.blockPosition().getX());
+                playerSy = SectionPos.blockToSectionCoord(mc.player.blockPosition().getY());
+                playerSz = SectionPos.blockToSectionCoord(mc.player.blockPosition().getZ());
+                long playerKey = SectionPos.asLong(playerSx, playerSy, playerSz);
+                int rd = mc.options.renderDistance().get();
+                if (playerKey != lastPlayerSectionKey || rd != lastRenderDistance) {
+                    lastPlayerSectionKey = playerKey;
+                    lastRenderDistance = rd;
+                    enqueueSections(snapshot.zones, LAZY_RADIUS_CHUNKS + 1);
+                }
             }
-            int x0 = sx * 16;
-            int y0 = sy * 16;
-            int z0 = sz * 16;
-            mc.levelRenderer.setBlocksDirty(x0, y0, z0, x0 + 15, y0 + 15, z0 + 15);
+            int budget = REMESH_BUDGET_PER_TICK;
+            Long key;
+            while (budget-- > 0 && (key = dirtyQueue.poll()) != null) {
+                queued.remove(key);
+                int sx = SectionPos.x(key);
+                int sy = SectionPos.y(key);
+                int sz = SectionPos.z(key);
+                if (mc.level.getChunkSource().getChunkNow(sx, sz) == null) {
+                    continue;
+                }
+                int x0 = sx * 16;
+                int y0 = sy * 16;
+                int z0 = sz * 16;
+                mc.levelRenderer.setBlocksDirty(x0, y0, z0, x0 + 15, y0 + 15, z0 + 15);
+            }
         }
     }
 }

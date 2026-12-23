@@ -37,6 +37,7 @@ public class ZoneSettingsScreen extends Screen {
     private static final int ROW_STEP = 19;
     private static final int GROUP_GAP = 4;
     private static final int BASE_CONTENT_H = 10 * ROW_STEP + 2 * GROUP_GAP;
+    private static final int COLOR_CONTENT_H = 6 * ROW_STEP;
     private static final int STYLE_CONTENT_H = 11 * ROW_STEP + 3 * GROUP_GAP;
     private static final int HEADER_H = 46;
     private static final int CONTENT_HEIGHT = 306;
@@ -102,6 +103,12 @@ public class ZoneSettingsScreen extends Screen {
     private boolean visibleBoost;
     private boolean noSpawn;
     private int lightLevel;
+    private float colorExposure = 0.0F;
+    private float colorContrast = 1.0F;
+    private float colorSaturation = 1.0F;
+    private float colorVibrance = 0.0F;
+    private float colorTemp = 0.0F;
+    private boolean aiEnhance = false;
     private int shapeOrdinal;
     private String enterText;
     private String enterFont;
@@ -127,6 +134,7 @@ public class ZoneSettingsScreen extends Screen {
     private EditBox enterTextBox;
     private EditBox fontIdBox;
     private CycleButton<FontPreset> fontPresetButton;
+    private CycleButton<Boolean> aiButton;
 
     private ZoneSettingsScreen(OpenZoneSettingsPayload payload) {
         super(Component.literal("伽马片区设置"));
@@ -159,6 +167,12 @@ public class ZoneSettingsScreen extends Screen {
         this.visibleBoost = p.visibleBoost();
         this.noSpawn = p.noSpawn();
         this.lightLevel = p.lightLevel();
+        this.colorExposure = p.colorExposure();
+        this.colorContrast = p.colorContrast();
+        this.colorSaturation = p.colorSaturation();
+        this.colorVibrance = p.colorVibrance();
+        this.colorTemp = p.colorTemp();
+        this.aiEnhance = p.aiEnhance();
         this.shapeOrdinal = p.shape();
         this.enterText = p.enterText() == null ? "" : p.enterText();
         PromptStyle st = p.style() == null ? PromptStyle.defaults() : p.style().sanitized();
@@ -191,6 +205,14 @@ public class ZoneSettingsScreen extends Screen {
     private void refreshFromFields() {
         setSliderSilently("speed", this.smoothSpeed);
         setSliderSilently("light_level", this.lightLevel);
+        setSliderSilently("color_exposure", this.colorExposure);
+        setSliderSilently("color_contrast", this.colorContrast);
+        setSliderSilently("color_saturation", this.colorSaturation);
+        setSliderSilently("color_vibrance", this.colorVibrance);
+        setSliderSilently("color_temp", this.colorTemp);
+        if (this.aiButton != null) {
+            this.aiButton.setValue(this.aiEnhance);
+        }
         setSliderSilently("enter_offset_x", this.enterOffsetX);
         setSliderSilently("enter_offset_y", this.enterOffsetY);
         setSliderSilently("enter_scale", this.enterScale);
@@ -222,24 +244,42 @@ public class ZoneSettingsScreen extends Screen {
         this.enterTextBox = null;
         this.fontIdBox = null;
         this.fontPresetButton = null;
+        this.aiButton = null;
         int left = this.width / 2 - WIDGET_WIDTH / 2;
         int rowY = topOf(this.height) + HEADER_H;
         if (this.page == 0) {
             initBasePage(left, rowY);
+        } else if (this.page == 1) {
+            initColorPage(left, rowY);
         } else {
             initStylePage(left, rowY);
         }
-        int contentH = this.page == 0 ? BASE_CONTENT_H : STYLE_CONTENT_H;
+        int contentH = this.page == 0 ? BASE_CONTENT_H : (this.page == 1 ? COLOR_CONTENT_H : STYLE_CONTENT_H);
         int navY = rowY + contentH + 6;
         int half = (WIDGET_WIDTH - 6) / 2;
-        this.addRenderableWidget(Button.builder(
-                Component.literal(this.page == 0 ? "提示样式设置 >" : "< 基础设置"),
-                b -> {
-                    this.page = this.page == 0 ? 1 : 0;
-                    this.rebuildWidgets();
-                })
+        final Component leftLabel;
+        final Runnable leftAction;
+        final Component rightLabel;
+        final Runnable rightAction;
+        if (this.page == 0) {
+            leftLabel = Component.literal("色彩设置 >");
+            leftAction = () -> { this.page = 1; this.rebuildWidgets(); };
+            rightLabel = Component.literal("提示样式设置 >");
+            rightAction = () -> { this.page = 2; this.rebuildWidgets(); };
+        } else if (this.page == 1) {
+            leftLabel = Component.literal("< 基础设置");
+            leftAction = () -> { this.page = 0; this.rebuildWidgets(); };
+            rightLabel = Component.literal("提示样式设置 >");
+            rightAction = () -> { this.page = 2; this.rebuildWidgets(); };
+        } else {
+            leftLabel = Component.literal("< 色彩设置");
+            leftAction = () -> { this.page = 1; this.rebuildWidgets(); };
+            rightLabel = Component.literal("预览提示");
+            rightAction = this::previewPrompt;
+        }
+        this.addRenderableWidget(Button.builder(leftLabel, b -> leftAction.run())
             .bounds(left, navY, half, ROW_H).build());
-        this.addRenderableWidget(Button.builder(Component.literal("预览提示"), b -> previewPrompt())
+        this.addRenderableWidget(Button.builder(rightLabel, b -> rightAction.run())
             .bounds(left + half + 6, navY, half, ROW_H).build());
         this.addRenderableWidget(Button.builder(Component.literal("完成"), b -> this.onClose())
             .bounds(left, navY + ROW_STEP + 4, WIDGET_WIDTH, ROW_H).build());
@@ -332,7 +372,12 @@ public class ZoneSettingsScreen extends Screen {
             },
             v -> {
                 int iv = (int) Math.round(v);
-                return Component.literal(iv <= 0 ? "虚拟补光：自动（按伽马）" : "虚拟补光：等级 " + iv);
+                if (iv <= 0) {
+                    int auto = GammaRegion.clampLightLevel(Math.round((this.gamma - 1.0F) * 4.0F));
+                    if (auto < 1) auto = 1;
+                    return Component.literal("虚拟补光：自动 → 等级 " + auto + (auto <= 7 ? "（偏暗）" : ""));
+                }
+                return Component.literal("虚拟补光：等级 " + iv + (iv <= 7 ? "（偏暗，光影下可能几乎看不出）" : ""));
             });
 
         // 本机显示
@@ -350,6 +395,61 @@ public class ZoneSettingsScreen extends Screen {
             .withInitialValue(GammaClientConfig.NON_SHADER_LIGHT_MODE.get())
             .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("非光影亮度模式"),
                 (button, value) -> GammaClientConfig.setNonShaderLightMode(value)));
+    }
+
+    private void initColorPage(int left, int rowY) {
+        int y = rowY;
+        addSlider("color_exposure", left, y, this.colorExposure,
+            -1.0D, 1.0D, 0.05D,
+            v -> {
+                this.colorExposure = (float) Math.round(v * 100.0D) / 100.0F;
+                sendSetting("color_exposure", this.colorExposure, "");
+            },
+            v -> Component.literal("曝光补偿：" + (v >= 0 ? "+" : "") + String.format(java.util.Locale.ROOT, "%.2f", v) + " EV"));
+        y += ROW_STEP;
+        addSlider("color_contrast", left, y, this.colorContrast,
+            0.5D, 1.5D, 0.05D,
+            v -> {
+                this.colorContrast = (float) Math.round(v * 100.0D) / 100.0F;
+                sendSetting("color_contrast", this.colorContrast, "");
+            },
+            v -> Component.literal("对比度：" + String.format(java.util.Locale.ROOT, "%.2f", v)));
+        y += ROW_STEP;
+        addSlider("color_saturation", left, y, this.colorSaturation,
+            0.0D, 2.0D, 0.05D,
+            v -> {
+                this.colorSaturation = (float) Math.round(v * 100.0D) / 100.0F;
+                sendSetting("color_saturation", this.colorSaturation, "");
+            },
+            v -> Component.literal("饱和度：" + String.format(java.util.Locale.ROOT, "%.2f", v)));
+        y += ROW_STEP;
+        addSlider("color_vibrance", left, y, this.colorVibrance,
+            0.0D, 1.0D, 0.05D,
+            v -> {
+                this.colorVibrance = (float) Math.round(v * 100.0D) / 100.0F;
+                sendSetting("color_vibrance", this.colorVibrance, "");
+            },
+            v -> Component.literal("鲜艳度：" + String.format(java.util.Locale.ROOT, "%.2f", v)));
+        y += ROW_STEP;
+        addSlider("color_temp", left, y, this.colorTemp,
+            -1.0D, 1.0D, 0.05D,
+            v -> {
+                this.colorTemp = (float) Math.round(v * 100.0D) / 100.0F;
+                sendSetting("color_temp", this.colorTemp, "");
+            },
+            v -> {
+                if (Math.abs(v) < 0.005D) return Component.literal("色温：中性");
+                return Component.literal("色温：" + String.format(java.util.Locale.ROOT, "%.2f", v) + (v > 0 ? "（暖）" : "（冷）"));
+            });
+        y += ROW_STEP;
+        this.aiButton = CycleButton.booleanBuilder(ON, OFF)
+            .withInitialValue(this.aiEnhance)
+            .create(left, y, WIDGET_WIDTH, ROW_H, Component.literal("AI 自动亮度与色彩（NPU 原型预留）"),
+                (button, value) -> {
+                    this.aiEnhance = value;
+                    sendSetting("ai_enhance", value ? 1.0D : 0.0D, "");
+                });
+        this.addRenderableWidget(this.aiButton);
     }
 
     private void initStylePage(int left, int rowY) {
@@ -526,8 +626,9 @@ public class ZoneSettingsScreen extends Screen {
         int y = topOf(this.height);
         graphics.drawCenteredString(this.font, this.title, centerX, y, COLOR_TITLE);
         y += 11;
-        graphics.drawCenteredString(this.font, Component.literal("片区：" + this.displayName
-            + (this.page == 0 ? "    第 1/2 页：基础设置" : "    第 2/2 页：提示样式")), centerX, y, COLOR_GOLD);
+        String pageText = this.page == 0 ? "    第 1/3 页：基础设置"
+            : (this.page == 1 ? "    第 2/3 页：色彩设置" : "    第 3/3 页：提示样式");
+        graphics.drawCenteredString(this.font, Component.literal("片区：" + this.displayName + pageText), centerX, y, COLOR_GOLD);
         y += 11;
         graphics.drawCenteredString(this.font, Component.literal("范围：[" + this.minX + ", " + this.minY + ", " + this.minZ
             + "] ~ [" + this.maxX + ", " + this.maxY + ", " + this.maxZ + "]"), centerX, y, COLOR_TEXT);

@@ -172,7 +172,11 @@ public final class ClientEvents {
                 + " §7| §r个人固定=" + (ClientGammaState.isPersonalLocked() ? "是" : "否")
                 + " §7| §r禁用模组=" + (GammaClientConfig.DISABLE_MOD.get() ? "是" : "否")
                 + " §7| §r进入/离开提示=" + (GammaClientConfig.SHOW_ENTRY_MESSAGES.get() ? "开" : "关") + "/"
-                + (GammaClientConfig.SHOW_LEAVE_MESSAGES.get() ? "开" : "关");
+                + (GammaClientConfig.SHOW_LEAVE_MESSAGES.get() ? "开" : "关")
+                + " §7| §r虚拟光队列=" + ClientVirtualLight.queuedCount()
+                + " §7| §r色彩=" + (ClientGammaState.isColorActive(0.0F)
+                    ? String.format(java.util.Locale.ROOT, "开(%.2f)", ClientGammaState.getRenderColor(0.0F)[5]) : "关")
+                + " §7| §rAI自动=" + (ClientGammaState.isAiEnhanceEnabled() ? "开(需NPU运行时)" : "关");
             src.sendSuccess(() -> Component.literal(msg), false);
             return 1;
         }));

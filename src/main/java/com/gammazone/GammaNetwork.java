@@ -29,7 +29,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class GammaNetwork {
     /** 网络协议版本：负载结构变化时递增。 */
-    public static final String PROTOCOL_VERSION = "9";
+    public static final String PROTOCOL_VERSION = "10";
 
     private GammaNetwork() {
     }
@@ -114,7 +114,9 @@ public final class GammaNetwork {
                     com.gammazone.client.ClientGammaState.apply(
                         payload.gamma(), payload.active(), payload.smooth(), payload.smoothSpeed(), payload.zoneName(),
                         payload.shape(), payload.minX(), payload.minY(), payload.minZ(),
-                        payload.maxX(), payload.maxY(), payload.maxZ(), payload.lightLevel());
+                        payload.maxX(), payload.maxY(), payload.maxZ(), payload.lightLevel(),
+                        payload.colorExposure(), payload.colorContrast(), payload.colorSaturation(),
+                        payload.colorVibrance(), payload.colorTemp(), payload.aiEnhance());
                 }
             } catch (Throwable ignored) {
             }
@@ -308,7 +310,8 @@ public final class GammaNetwork {
     /** 所在片区状态（含形状与范围，客户端用来做片区内的客户端侧虚拟补光）。 */
     public record GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName,
                                     int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
-                                    int lightLevel)
+                                    int lightLevel, float colorExposure, float colorContrast, float colorSaturation,
+                                    float colorVibrance, float colorTemp, boolean aiEnhance)
         implements CustomPacketPayload {
         public static final Type<GammaStatePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(GammaZoneMod.MODID, "gamma_state"));
@@ -318,7 +321,8 @@ public final class GammaNetwork {
                 public GammaStatePayload decode(RegistryFriendlyByteBuf buf) {
                     return new GammaStatePayload(buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readFloat(),
                         buf.readUtf(256), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                        buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+                        buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
+                        buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readFloat(), buf.readBoolean());
                 }
 
                 @Override
@@ -336,16 +340,27 @@ public final class GammaNetwork {
                     buf.writeVarInt(p.maxY());
                     buf.writeVarInt(p.maxZ());
                     buf.writeVarInt(p.lightLevel());
+                    buf.writeFloat(p.colorExposure());
+                    buf.writeFloat(p.colorContrast());
+                    buf.writeFloat(p.colorSaturation());
+                    buf.writeFloat(p.colorVibrance());
+                    buf.writeFloat(p.colorTemp());
+                    buf.writeBoolean(p.aiEnhance());
                 }
             };
 
         public GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName) {
-            this(gamma, active, smooth, smoothSpeed, zoneName, 0, 0, 0, 0, 0, 0, 0, 0);
+            this(gamma, active, smooth, smoothSpeed, zoneName, 0, 0, 0, 0, 0, 0, 0, 0, 0.0F, 1.0F, 1.0F, 0.0F, 0.0F, false);
         }
 
         public GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName,
                                  int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
-            this(gamma, active, smooth, smoothSpeed, zoneName, shape, minX, minY, minZ, maxX, maxY, maxZ, 0);
+            this(gamma, active, smooth, smoothSpeed, zoneName, shape, minX, minY, minZ, maxX, maxY, maxZ, 0, 0.0F, 1.0F, 1.0F, 0.0F, 0.0F, false);
+        }
+
+        public GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName,
+                                 int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ, int lightLevel) {
+            this(gamma, active, smooth, smoothSpeed, zoneName, shape, minX, minY, minZ, maxX, maxY, maxZ, lightLevel, 0.0F, 1.0F, 1.0F, 0.0F, 0.0F, false);
         }
 
         @Override
@@ -357,7 +372,9 @@ public final class GammaNetwork {
     public record OpenZoneSettingsPayload(String zoneId, String displayName, float gamma,
                                           boolean smooth, float smoothSpeed, boolean fullHeight,
                                           boolean announce, boolean leaveAnnounce, boolean visibleBoost, boolean noSpawn,
-                                          int lightLevel, int shape, String enterText, PromptStyle style,
+                                          int lightLevel, float colorExposure, float colorContrast,
+                                          float colorSaturation, float colorVibrance, float colorTemp, boolean aiEnhance,
+                                          int shape, String enterText, PromptStyle style,
                                           int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
         implements CustomPacketPayload {
         public static final Type<OpenZoneSettingsPayload> TYPE =
@@ -377,6 +394,12 @@ public final class GammaNetwork {
                     boolean visibleBoost = buf.readBoolean();
                     boolean noSpawn = buf.readBoolean();
                     int lightLevel = buf.readVarInt();
+                    float colorExposure = buf.readFloat();
+                    float colorContrast = buf.readFloat();
+                    float colorSaturation = buf.readFloat();
+                    float colorVibrance = buf.readFloat();
+                    float colorTemp = buf.readFloat();
+                    boolean aiEnhance = buf.readBoolean();
                     int shape = buf.readVarInt();
                     String enterText = buf.readUtf(256);
                     PromptStyle style = PromptStyle.read(buf);
@@ -387,8 +410,9 @@ public final class GammaNetwork {
                     int maxY = buf.readVarInt();
                     int maxZ = buf.readVarInt();
                     return new OpenZoneSettingsPayload(zoneId, displayName, gamma, smooth, smoothSpeed, fullHeight,
-                        announce, leaveAnnounce, visibleBoost, noSpawn, lightLevel, shape, enterText, style,
-                        minX, minY, minZ, maxX, maxY, maxZ);
+                        announce, leaveAnnounce, visibleBoost, noSpawn, lightLevel,
+                        colorExposure, colorContrast, colorSaturation, colorVibrance, colorTemp, aiEnhance,
+                        shape, enterText, style, minX, minY, minZ, maxX, maxY, maxZ);
                 }
 
                 @Override
@@ -404,6 +428,12 @@ public final class GammaNetwork {
                     buf.writeBoolean(p.visibleBoost());
                     buf.writeBoolean(p.noSpawn());
                     buf.writeVarInt(p.lightLevel());
+                    buf.writeFloat(p.colorExposure());
+                    buf.writeFloat(p.colorContrast());
+                    buf.writeFloat(p.colorSaturation());
+                    buf.writeFloat(p.colorVibrance());
+                    buf.writeFloat(p.colorTemp());
+                    buf.writeBoolean(p.aiEnhance());
                     buf.writeVarInt(p.shape());
                     buf.writeUtf(p.enterText() == null ? "" : p.enterText(), 256);
                     (p.style() == null ? PromptStyle.defaults() : p.style()).write(buf);
@@ -419,6 +449,7 @@ public final class GammaNetwork {
         public static OpenZoneSettingsPayload from(GammaRegion r) {
             return new OpenZoneSettingsPayload(r.id, r.displayName(), r.gamma, r.smooth, r.smoothSpeed,
                 r.fullHeight, r.announce, r.leaveAnnounce, r.visibleBoost, r.noSpawn, r.lightLevel,
+                r.colorExposure, r.colorContrast, r.colorSaturation, r.colorVibrance, r.colorTemp, r.aiEnhance,
                 r.shape.ordinal(), r.enterText, PromptStyle.from(r),
                 r.min.getX(), r.min.getY(), r.min.getZ(), r.max.getX(), r.max.getY(), r.max.getZ());
         }
@@ -426,6 +457,9 @@ public final class GammaNetwork {
         public OpenZoneSettingsPayload sanitized() {
             return new OpenZoneSettingsPayload(zoneId, displayName, gamma, smooth, smoothSpeed, fullHeight,
                 announce, leaveAnnounce, visibleBoost, noSpawn, GammaRegion.clampLightLevel(lightLevel),
+                GammaRegion.clampColorExposure(colorExposure), GammaRegion.clampColorContrast(colorContrast),
+                GammaRegion.clampColorSaturation(colorSaturation), GammaRegion.clampColorVibrance(colorVibrance),
+                GammaRegion.clampColorTemp(colorTemp), aiEnhance,
                 shape, enterText == null ? "" : enterText,
                 (style == null ? PromptStyle.defaults() : style).sanitized(), minX, minY, minZ, maxX, maxY, maxZ);
         }
