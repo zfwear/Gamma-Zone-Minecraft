@@ -35,17 +35,24 @@ const int MAX_ZONES = 4;
 
 vec3 applyGamma(vec3 c, float gamma) {
     vec3 clamped = clamp(c, 0.0, 1.0);
-    // sRGB -> 线性空间
+    if (gamma >= 1.0) {
+        // 提亮：只抬升暗部与中低亮度，高光区域几乎不变（按亮度比例缩放保持色相）
+        // - 夜晚：暗部和中暗部变清晰，但纯黑/近黑保持黑，不会整屏发灰起雾
+        // - 白天：高光只抬升很少，不会过曝刺眼
+        float s = clamp((gamma - 1.0) * 0.35, 0.0, 1.6);
+        float luma = dot(clamped, vec3(0.2126, 0.7152, 0.0722));
+        if (luma < 0.0002) {
+            return clamped;
+        }
+        float lifted = luma + s * pow(luma, 0.7) * (1.0 - luma) * (1.0 - luma);
+        lifted = clamp(lifted, 0.0, 1.0);
+        vec3 outColor = clamped * (lifted / luma);
+        return clamp(outColor, 0.0, 1.0);
+    }
+    // 压暗：线性空间乘法曝光
     vec3 lin = pow(clamped, vec3(2.2));
-    // 伽马映射为线性空间曝光增益：暗部按比例提亮、保留黑位与整体对比，避免整屏发灰起雾
-    float gain = pow(clamp(gamma, 0.05, 20.0), 1.8);
-    vec3 x = lin * gain;
-    // 柔和高光肩部：超过 0.7 后平滑压缩到 1，避免硬截断/死白
-    const float KNEE = 0.7;
-    vec3 over = max(x - KNEE, 0.0);
-    vec3 mapped = min(x, vec3(KNEE)) + (1.0 - KNEE) * (1.0 - exp(-over / (1.0 - KNEE)));
-    // 线性空间 -> sRGB
-    return pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
+    lin *= pow(clamp(gamma, 0.05, 1.0), 1.5);
+    return pow(clamp(lin, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
 bool rayBox(vec3 ro, vec3 rd, vec3 bmin, vec3 bmax) {
