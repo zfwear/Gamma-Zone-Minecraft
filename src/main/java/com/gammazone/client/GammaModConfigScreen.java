@@ -27,7 +27,7 @@ public class GammaModConfigScreen extends Screen {
     private static final int COL_GAP = 10;
     private static final int ROW_H = 20;
     private static final int ROW_STEP = 22;
-    private static final int ROW_COUNT = 7;
+    private static final int ROW_COUNT = 8;
     private static final int COLOR_TITLE = 0xFFFFFFFF;
     private static final int COLOR_COLUMN = 0xFFFFE08A;
     private static final int COLOR_MUTED = 0xFFA8A8A8;
@@ -43,7 +43,7 @@ public class GammaModConfigScreen extends Screen {
     }
 
     private static int topOf(int screenHeight) {
-        return Math.max(2, (screenHeight - 228) / 2);
+        return Math.max(2, (screenHeight - 250) / 2);
     }
 
     @Override
@@ -76,21 +76,26 @@ public class GammaModConfigScreen extends Screen {
                 (button, value) -> GammaClientConfig.setShowBoundaries(value)));
 
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
+            .withInitialValue(GammaClientConfig.NON_SHADER_LIGHT_MODE.get())
+            .create(left, rowY + ROW_STEP * 3, COL_W, ROW_H, Component.literal("非光影亮度模式"),
+                (button, value) -> GammaClientConfig.setNonShaderLightMode(value)));
+
+        this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.SHOW_ENTRY_MESSAGES.get())
-            .create(left, rowY + ROW_STEP * 3, COL_W, ROW_H, Component.literal("进入提示文字"),
+            .create(left, rowY + ROW_STEP * 4, COL_W, ROW_H, Component.literal("进入提示文字"),
                 (button, value) -> GammaClientConfig.setShowEntryMessages(value)));
 
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.SHOW_LEAVE_MESSAGES.get())
-            .create(left, rowY + ROW_STEP * 4, COL_W, ROW_H, Component.literal("离开提示文字"),
+            .create(left, rowY + ROW_STEP * 5, COL_W, ROW_H, Component.literal("离开提示文字"),
                 (button, value) -> GammaClientConfig.setShowLeaveMessages(value)));
 
         this.addRenderableWidget(CycleButton.booleanBuilder(ON, OFF)
             .withInitialValue(GammaClientConfig.PERSONAL_GAMMA_ENABLED.get())
-            .create(left, rowY + ROW_STEP * 5, COL_W, ROW_H, Component.literal("个人伽马固定"),
+            .create(left, rowY + ROW_STEP * 6, COL_W, ROW_H, Component.literal("个人伽马固定"),
                 (button, value) -> GammaClientConfig.setPersonalGammaEnabled(value)));
 
-        this.addRenderableWidget(new CfgSlider(left, rowY + ROW_STEP * 6, COL_W, ROW_H,
+        this.addRenderableWidget(new CfgSlider(left, rowY + ROW_STEP * 7, COL_W, ROW_H,
             GammaClientConfig.PERSONAL_GAMMA.get(), 0.0D, 20.0D, 0.5D,
             GammaClientConfig::setPersonalGamma, GammaClientConfig.SPEC,
             v -> Component.literal("个人伽马值：" + GammaManager.formatGamma(v.floatValue()))));

@@ -28,6 +28,7 @@ public final class ClientGammaState {
     private static String serverZoneName = "";
     /** 所在片区的形状与范围（用于客户端侧虚拟补光；无片区时为 0）。 */
     private static int serverShape = 0;
+    private static int serverLightLevel = 0;
     private static int serverMinX = 0, serverMinY = 0, serverMinZ = 0;
     private static int serverMaxX = 0, serverMaxY = 0, serverMaxZ = 0;
     /** 上一次推送给 ClientVirtualLight 的片区签名，避免每 tick 重建。 */
@@ -100,7 +101,8 @@ public final class ClientGammaState {
 
     /** 服务端状态同步：active=true 表示处于片区内，gamma 为目标伽马，zoneName 为片区显示名。 */
     public static void apply(float newTarget, boolean active, boolean smooth, float speed, String newZoneName,
-                              int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+                              int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                              int lightLevel) {
         serverAck = true;
         if (GammaClientConfig.DISABLE_MOD.get()) {
             return;
@@ -111,6 +113,7 @@ public final class ClientGammaState {
         serverSpeed = (Float.isFinite(speed) && speed > 0.0F) ? speed : 2.0F;
         serverZoneName = newZoneName == null ? "" : newZoneName;
         serverShape = active ? shape : 0;
+        serverLightLevel = active ? Math.max(0, Math.min(15, lightLevel)) : 0;
         serverMinX = active ? minX : 0;
         serverMinY = active ? minY : 0;
         serverMinZ = active ? minZ : 0;
@@ -170,7 +173,8 @@ public final class ClientGammaState {
      * 只处理伽马大于 1 的提亮片区：按 (伽马 - 1) * 4 映射到 1~15 方块光照等级，靠边平滑衰减。
      */
     private static void updateVirtualLightZones() {
-        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get()) {
+        boolean lightMode = ShaderCompat.isShaderPackInUse() || GammaClientConfig.NON_SHADER_LIGHT_MODE.get();
+        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get() || !lightMode) {
             if (!lastLightSig.isEmpty()) {
                 lastLightSig = "";
                 ClientVirtualLight.setZones(java.util.Collections.emptyList());
@@ -179,18 +183,18 @@ public final class ClientGammaState {
         }
         StringBuilder sig = new StringBuilder();
         java.util.List<ClientVirtualLight.LightZone> zones = new java.util.ArrayList<>();
-        if (serverActive && serverGamma > 1.001F) {
+        if (serverActive && (serverLightLevel > 0 || serverGamma > 1.001F)) {
             ClientVirtualLight.LightZone z = new ClientVirtualLight.LightZone(serverMinX, serverMinY, serverMinZ,
-                serverMaxX + 1.0D, serverMaxY + 1.0D, serverMaxZ + 1.0D, serverShape, serverGamma);
+                serverMaxX + 1.0D, serverMaxY + 1.0D, serverMaxZ + 1.0D, serverShape, serverGamma, serverLightLevel);
             if (z.level > 0) {
                 zones.add(z);
                 sig.append('A').append(z.sig());
             }
         }
         for (BoostZone b : boostZones) {
-            if (b.gamma() > 1.001F) {
+            if (b.lightLevel() > 0 || b.gamma() > 1.001F) {
                 ClientVirtualLight.LightZone z = new ClientVirtualLight.LightZone(b.minX(), b.minY(), b.minZ(),
-                    b.maxX() + 1.0D, b.maxY() + 1.0D, b.maxZ() + 1.0D, b.shape(), b.gamma());
+                    b.maxX() + 1.0D, b.maxY() + 1.0D, b.maxZ() + 1.0D, b.shape(), b.gamma(), b.lightLevel());
                 if (z.level > 0) {
                     zones.add(z);
                     sig.append('B').append(z.sig());
@@ -400,6 +404,7 @@ public final class ClientGammaState {
         prevTickGamma = 1.0F;
         boostVisualGammas.clear();
         serverShape = 0;
+        serverLightLevel = 0;
         serverMinX = serverMinY = serverMinZ = serverMaxX = serverMaxY = serverMaxZ = 0;
         lastLightSig = "";
         ClientVirtualLight.clear();
@@ -431,6 +436,10 @@ public final class ClientGammaState {
             return false;
         }
         if (personalApplied) {
+            return true;
+        }
+        boolean lightMode = ShaderCompat.isShaderPackInUse() || GammaClientConfig.NON_SHADER_LIGHT_MODE.get();
+        if (!lightMode) {
             return true;
         }
         if (serverActive) {

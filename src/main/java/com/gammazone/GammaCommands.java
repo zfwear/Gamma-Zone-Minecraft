@@ -93,6 +93,9 @@ public final class GammaCommands {
                     .then(Commands.literal("nospawn")
                         .then(Commands.literal("开").executes(ctx -> setToggle(ctx, "nospawn", true)))
                         .then(Commands.literal("关").executes(ctx -> setToggle(ctx, "nospawn", false))))
+                    .then(Commands.literal("lightlevel")
+                        .then(Commands.argument("value", IntegerArgumentType.integer(0, 15))
+                            .executes(GammaCommands::setLightLevel)))
                     .then(Commands.literal("enterfont")
                         .then(Commands.argument("font", StringArgumentType.word())
                             .executes(GammaCommands::setEnterFont)))
@@ -168,7 +171,8 @@ public final class GammaCommands {
             .append(" §7| §r进入提示 ").append(onOff(r.announce))
             .append(" §7| §r离开提示 ").append(onOff(r.leaveAnnounce))
             .append(" §7| §r视野提亮 ").append(onOff(r.visibleBoost))
-            .append(" §7| §r防刷怪 ").append(onOff(r.noSpawn));
+            .append(" §7| §r防刷怪 ").append(onOff(r.noSpawn))
+            .append(" §7| §r虚拟补光 ").append(r.lightLevel <= 0 ? "自动" : String.valueOf(r.lightLevel));
         if (!r.enterText.isEmpty() || !r.enterCommand.isEmpty() || !r.leaveCommand.isEmpty()) {
             sb.append(" §7| §r自定义：");
             if (!r.enterText.isEmpty()) {
@@ -559,6 +563,22 @@ public final class GammaCommands {
             src.sendFailure(Component.literal("未找到片区: " + id));
         }
         return r;
+    }
+
+    private static int setLightLevel(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        MinecraftServer server = src.getServer();
+        GammaRegion r = editableZone(src, ctx, server);
+        if (r == null) {
+            return 0;
+        }
+        int v = GammaRegion.clampLightLevel(IntegerArgumentType.getInteger(ctx, "value"));
+        r.lightLevel = v;
+        GammaZoneData.get(server).setDirty();
+        GammaManager.refreshAll(server);
+        final String shown = v <= 0 ? "自动（按伽马换算）" : String.valueOf(v);
+        src.sendSuccess(() -> Component.literal("片区 " + r.displayName() + " 虚拟补光等级：" + shown), true);
+        return 1;
     }
 
     private static int setEnterFont(CommandContext<CommandSourceStack> ctx) {

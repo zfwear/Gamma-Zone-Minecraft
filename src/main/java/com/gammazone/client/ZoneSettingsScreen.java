@@ -98,6 +98,7 @@ public class ZoneSettingsScreen extends Screen {
     private boolean leaveAnnounce;
     private boolean visibleBoost;
     private boolean noSpawn;
+    private int lightLevel;
     private int shapeOrdinal;
     private String enterText;
     private String enterFont;
@@ -154,6 +155,7 @@ public class ZoneSettingsScreen extends Screen {
         this.leaveAnnounce = p.leaveAnnounce();
         this.visibleBoost = p.visibleBoost();
         this.noSpawn = p.noSpawn();
+        this.lightLevel = p.lightLevel();
         this.shapeOrdinal = p.shape();
         this.enterText = p.enterText() == null ? "" : p.enterText();
         PromptStyle st = p.style() == null ? PromptStyle.defaults() : p.style().sanitized();
@@ -185,6 +187,7 @@ public class ZoneSettingsScreen extends Screen {
     /** 服务端回传后同步滑块位置与文本框内容（不重建控件，避免拖动滑块时被重置）。 */
     private void refreshFromFields() {
         setSliderSilently("speed", this.smoothSpeed);
+        setSliderSilently("light_level", this.lightLevel);
         setSliderSilently("enter_offset_x", this.enterOffsetX);
         setSliderSilently("enter_offset_y", this.enterOffsetY);
         setSliderSilently("enter_scale", this.enterScale);
@@ -323,6 +326,17 @@ public class ZoneSettingsScreen extends Screen {
             .withInitialValue(GammaClientConfig.SHOW_BOUNDARIES.get())
             .create(left + half + 6, rowY + ROW_STEP * 9, half, ROW_H, Component.literal("边界显示"),
                 (button, value) -> GammaClientConfig.setShowBoundaries(value)));
+
+        addSlider("light_level", left, rowY + ROW_STEP * 10, this.lightLevel,
+            0.0D, 15.0D, 1.0D,
+            v -> {
+                this.lightLevel = (int) Math.round(v);
+                sendSetting("light_level", this.lightLevel, "");
+            },
+            v -> {
+                int iv = (int) Math.round(v);
+                return Component.literal(iv <= 0 ? "虚拟补光等级：自动（按伽马换算）" : "虚拟补光等级：" + iv + "（方块光）");
+            });
     }
 
     private void initStylePage(int left, int rowY) {

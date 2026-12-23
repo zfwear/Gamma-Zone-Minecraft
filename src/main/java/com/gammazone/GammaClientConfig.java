@@ -12,6 +12,7 @@ public final class GammaClientConfig {
     public static final ModConfigSpec.BooleanValue DISABLE_MOD;
     public static final ModConfigSpec.BooleanValue SHOW_HUD;
     public static final ModConfigSpec.BooleanValue SHOW_BOUNDARIES;
+    public static final ModConfigSpec.BooleanValue NON_SHADER_LIGHT_MODE;
     public static final ModConfigSpec.BooleanValue SHOW_ENTRY_MESSAGES;
     public static final ModConfigSpec.BooleanValue SHOW_LEAVE_MESSAGES;
     public static final ModConfigSpec.BooleanValue PERSONAL_GAMMA_ENABLED;
@@ -32,6 +33,9 @@ public final class GammaClientConfig {
         SHOW_BOUNDARIES = builder
             .comment("手持片区道具时，用线框显示附近（或有权限查看的）片区边界")
             .define("showBoundaries", true);
+        NON_SHADER_LIGHT_MODE = builder
+            .comment("非光影亮度模式：不开光影时也使用光影下的虚拟补光方案（把片区内方块光照等级统一抬高），而不是改写伽马值；关闭后不开光影时恢复原来的伽马覆盖")
+            .define("nonShaderLightMode", true);
         SHOW_ENTRY_MESSAGES = builder
             .comment("是否显示进入片区时的提示文字（服务端装有本模组时生效；关闭不影响离开提示）")
             .define("showEntryMessages", true);
@@ -70,6 +74,11 @@ public final class GammaClientConfig {
 
     public static void setShowBoundaries(boolean value) {
         SHOW_BOUNDARIES.set(value);
+        SPEC.save();
+    }
+
+    public static void setNonShaderLightMode(boolean value) {
+        NON_SHADER_LIGHT_MODE.set(value);
         SPEC.save();
     }
 

@@ -30,7 +30,7 @@ public final class ClientVirtualLight {
         final String sig;
 
         public LightZone(double minX, double minY, double minZ, double maxX, double maxY, double maxZ,
-                         int shape, float gamma) {
+                         int shape, float gamma, int overrideLevel) {
             this.minX = minX;
             this.minY = minY;
             this.minZ = minZ;
@@ -38,9 +38,8 @@ public final class ClientVirtualLight {
             this.maxY = maxY;
             this.maxZ = maxZ;
             this.shape = shape;
-            int lvl = Math.round((gamma - 1.0F) * 4.0F);
-            // 峰值封顶 14：白天室外天空光为 15 占主导，虚拟方块光不会压过白天光效/丁达尔光
-            this.level = Math.max(1, Math.min(14, lvl));
+            int lvl = overrideLevel > 0 ? overrideLevel : Math.round((gamma - 1.0F) * 4.0F);
+            this.level = Math.max(1, Math.min(15, lvl));
             double sx = maxX - minX;
             double sy = maxY - minY;
             double sz = maxZ - minZ;

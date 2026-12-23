@@ -68,6 +68,7 @@ public final class GammaManager {
         float lastSentSpeed;
         String lastSentZone = "";
         int lastSentShape;
+        int lastSentLightLevel;
         int lastSentMinX;
         int lastSentMinY;
         int lastSentMinZ;
@@ -345,6 +346,7 @@ public final class GammaManager {
             float speed = active ? region.smoothSpeed : 0.0F;
             String zoneName = active ? region.displayName() : "";
             int shape = active ? region.shape.ordinal() : 0;
+            int lightLevel = active ? region.lightLevel : 0;
             int minX = active ? region.min.getX() : 0;
             int minY = active ? region.min.getY() : 0;
             int minZ = active ? region.min.getZ() : 0;
@@ -357,11 +359,12 @@ public final class GammaManager {
                     || Math.abs(st.lastSentSpeed - speed) > 1.0E-5F
                     || !Objects.equals(st.lastSentZone, zoneName)
                     || st.lastSentShape != shape
+                    || st.lastSentLightLevel != lightLevel
                     || st.lastSentMinX != minX || st.lastSentMinY != minY || st.lastSentMinZ != minZ
                     || st.lastSentMaxX != maxX || st.lastSentMaxY != maxY || st.lastSentMaxZ != maxZ))) {
                 if (hasClientChannel(player, GammaStatePayload.TYPE)) {
                     PacketDistributor.sendToPlayer(player, new GammaStatePayload(gamma, active, smooth, speed, zoneName,
-                        shape, minX, minY, minZ, maxX, maxY, maxZ));
+                        shape, minX, minY, minZ, maxX, maxY, maxZ, lightLevel));
                 }
                 st.sentOnce = true;
                 st.lastSentActive = active;
@@ -370,6 +373,7 @@ public final class GammaManager {
                 st.lastSentSpeed = speed;
                 st.lastSentZone = zoneName;
                 st.lastSentShape = shape;
+                st.lastSentLightLevel = lightLevel;
                 st.lastSentMinX = minX;
                 st.lastSentMinY = minY;
                 st.lastSentMinZ = minZ;
@@ -671,6 +675,7 @@ public final class GammaManager {
         region.leaveAnnounce = true;
         region.visibleBoost = false;
         region.noSpawn = false;
+        region.lightLevel = 0;
         region.shape = GammaRegion.Shape.BOX;
         region.enterText = "";
         region.enterCommand = "";
@@ -775,6 +780,13 @@ public final class GammaManager {
                 boolean v = value >= 0.5D;
                 if (region.noSpawn != v) {
                     region.noSpawn = v;
+                    changed = true;
+                }
+            }
+            case "light_level" -> {
+                int v = GammaRegion.clampLightLevel((int) Math.round(value));
+                if (region.lightLevel != v) {
+                    region.lightLevel = v;
                     changed = true;
                 }
             }

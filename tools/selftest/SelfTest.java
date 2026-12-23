@@ -224,14 +224,14 @@ public final class SelfTest {
         RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), RegistryAccess.EMPTY);
 
         GammaNetwork.GammaStatePayload gs = new GammaNetwork.GammaStatePayload(4.5F, true, true, 3.5F, "大厅 (z9)",
-            1, -10, -64, -20, 30, 319, 40);
+            1, -10, -64, -20, 30, 319, 40, 9);
         GammaNetwork.GammaStatePayload.STREAM_CODEC.encode(buf, gs);
         GammaNetwork.GammaStatePayload gs2 = GammaNetwork.GammaStatePayload.STREAM_CODEC.decode(buf);
         check(gs2.gamma() == 4.5F && gs2.active() && gs2.smooth() && gs2.smoothSpeed() == 3.5F
             && gs2.zoneName().equals("大厅 (z9)") && gs2.shape() == 1
             && gs2.minX() == -10 && gs2.minY() == -64 && gs2.minZ() == -20
-            && gs2.maxX() == 30 && gs2.maxY() == 319 && gs2.maxZ() == 40,
-            "GammaStatePayload round-trip (gamma/active/smooth/speed/zoneName + shape/bounds)");
+            && gs2.maxX() == 30 && gs2.maxY() == 319 && gs2.maxZ() == 40 && gs2.lightLevel() == 9,
+            "GammaStatePayload round-trip (gamma/active/smooth/speed/zoneName + shape/bounds/lightLevel)");
         buf.clear();
         GammaNetwork.GammaStatePayload gsOff = new GammaNetwork.GammaStatePayload(0.0F, false, false, 0.0F, "");
         GammaNetwork.GammaStatePayload.STREAM_CODEC.encode(buf, gsOff);
@@ -244,7 +244,7 @@ public final class SelfTest {
         GammaNetwork.PromptStyle testStyle = new GammaNetwork.PromptStyle(
             "server_pack:my_font", 4, 12, -20, 0.75F, false, true, true, false, 0.1F, 4.0F, 0.8F);
         GammaNetwork.OpenZoneSettingsPayload op = new GammaNetwork.OpenZoneSettingsPayload(
-            "z9", "大厅", 6.25F, false, 7.5F, true, false, false, true, true, 1, "欢迎 %player%", testStyle,
+            "z9", "大厅", 6.25F, false, 7.5F, true, false, false, true, true, 12, 1, "欢迎 %player%", testStyle,
             -64, -64, -128, 100, 319, 200);
         GammaNetwork.OpenZoneSettingsPayload.STREAM_CODEC.encode(buf, op);
         GammaNetwork.OpenZoneSettingsPayload op2 = GammaNetwork.OpenZoneSettingsPayload.STREAM_CODEC.decode(buf);
@@ -252,7 +252,7 @@ public final class SelfTest {
         check(op2.displayName().equals("大厅") && op2.minY() == -64 && op2.maxY() == 319 && op2.maxZ() == 200
             && op2.shape() == 1 && op2.enterText().equals("欢迎 %player%")
             && !op2.announce() && !op2.leaveAnnounce() && op2.visibleBoost() && op2.noSpawn()
-            && op2.style().equals(testStyle),
+            && op2.lightLevel() == 12 && op2.style().equals(testStyle),
             "OpenZoneSettingsPayload fields intact");
         buf.clear();
 
@@ -447,6 +447,7 @@ public final class SelfTest {
         nr.leaveAnnounce = false;
         nr.visibleBoost = true;
         nr.noSpawn = true;
+        nr.lightLevel = 11;
         nr.enterFont = "server_pack:my_font";
         nr.enterAnchor = 8;
         nr.enterOffsetX = -12;
@@ -461,19 +462,20 @@ public final class SelfTest {
         nr.enterFadeOut = 1.2F;
         GammaRegion nrLoaded = GammaRegion.load(nr.save());
         check(nrLoaded != null && !nrLoaded.leaveAnnounce && nrLoaded.visibleBoost && nrLoaded.noSpawn
-            && nrLoaded.enterFont.equals("server_pack:my_font") && nrLoaded.enterAnchor == 8
+            && nrLoaded.lightLevel == 11 && nrLoaded.enterFont.equals("server_pack:my_font") && nrLoaded.enterAnchor == 8
             && nrLoaded.enterOffsetX == -12 && nrLoaded.enterOffsetY == 55 && nrLoaded.enterScale == 2.25F
             && !nrLoaded.enterShadow && nrLoaded.enterBold && nrLoaded.enterItalic && !nrLoaded.enterBackground
             && nrLoaded.enterFadeIn == 0.4F && nrLoaded.enterStay == 3.5F && nrLoaded.enterFadeOut == 1.2F,
             "new GammaRegion fields NBT round-trip");
         CompoundTag stripped = nr.save();
-        for (String k : new String[]{"leaveAnnounce", "visibleBoost", "noSpawn", "enterFont", "enterAnchor",
+        for (String k : new String[]{"leaveAnnounce", "visibleBoost", "noSpawn", "lightLevel", "enterFont", "enterAnchor",
             "enterOffsetX", "enterOffsetY", "enterScale", "enterShadow", "enterBold", "enterItalic",
             "enterBackground", "enterFadeIn", "enterStay", "enterFadeOut"}) {
             stripped.remove(k);
         }
         GammaRegion oldLoaded = GammaRegion.load(stripped);
         check(oldLoaded != null && oldLoaded.leaveAnnounce && !oldLoaded.visibleBoost && !oldLoaded.noSpawn
+            && oldLoaded.lightLevel == 0
             && oldLoaded.enterFont.isEmpty() && oldLoaded.enterAnchor == 1 && oldLoaded.enterOffsetX == 0
             && oldLoaded.enterOffsetY == 30 && oldLoaded.enterScale == 1.5F && oldLoaded.enterShadow
             && !oldLoaded.enterBold && !oldLoaded.enterItalic && oldLoaded.enterBackground
@@ -522,7 +524,7 @@ public final class SelfTest {
 
         // BoostZonesPayload 往返
         GammaNetwork.BoostZonesPayload bzp = new GammaNetwork.BoostZonesPayload(java.util.List.of(
-            new GammaNetwork.BoostZone("z1", "大厅 (z1)", 4.5F, true, 3.0F, 2, 1, -1, -64, -1, 10, 319, 10),
+            new GammaNetwork.BoostZone("z1", "大厅 (z1)", 4.5F, true, 3.0F, 2, 1, -1, -64, -1, 10, 319, 10, 7),
             new GammaNetwork.BoostZone("z2", "塔", 2.0F, false, 2.0F, 0, 2, 0, 60, 0, 5, 70, 5)));
         buf.clear();
         GammaNetwork.BoostZonesPayload.STREAM_CODEC.encode(buf, bzp);

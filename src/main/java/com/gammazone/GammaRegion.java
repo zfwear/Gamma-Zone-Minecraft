@@ -112,6 +112,8 @@ public final class GammaRegion {
     public boolean visibleBoost = false;
     /** 是否禁止本片区内刷怪（仅管理员可修改这项设置）。 */
     public boolean noSpawn = false;
+    /** 虚拟补光等级：0 = 按伽马自动换算，1~15 = 手动指定片区内统一的方块光照等级。 */
+    public int lightLevel = 0;
     /** 自定义进入提示字体 ID（空或 minecraft:default = 默认字体；可用资源包/模组提供的 namespace:font_id）。 */
     public String enterFont = "";
     /** 进入提示屏幕对齐位置（PromptAnchor 序号，默认顶部居中）。 */
@@ -273,6 +275,10 @@ public final class GammaRegion {
         return Math.max(-ENTER_OFFSET_LIMIT, Math.min(ENTER_OFFSET_LIMIT, v));
     }
 
+    public static int clampLightLevel(int v) {
+        return Math.max(0, Math.min(15, v));
+    }
+
     public static float clampEnterFade(float v) {
         if (!Float.isFinite(v)) {
             return 0.0F;
@@ -323,6 +329,7 @@ public final class GammaRegion {
         target.leaveAnnounce = this.leaveAnnounce;
         target.visibleBoost = this.visibleBoost;
         target.noSpawn = this.noSpawn;
+        target.lightLevel = this.lightLevel;
         target.shape = this.shape;
         target.enterText = this.enterText;
         target.enterCommand = this.enterCommand;
@@ -377,6 +384,7 @@ public final class GammaRegion {
         tag.putBoolean("leaveAnnounce", leaveAnnounce);
         tag.putBoolean("visibleBoost", visibleBoost);
         tag.putBoolean("noSpawn", noSpawn);
+        tag.putInt("lightLevel", lightLevel);
         tag.putString("enterFont", enterFont);
         tag.putInt("enterAnchor", enterAnchor);
         tag.putInt("enterOffsetX", enterOffsetX);
@@ -436,6 +444,7 @@ public final class GammaRegion {
         region.leaveAnnounce = !tag.contains("leaveAnnounce") || tag.getBoolean("leaveAnnounce");
         region.visibleBoost = tag.getBoolean("visibleBoost");
         region.noSpawn = tag.getBoolean("noSpawn");
+        region.lightLevel = Math.max(0, Math.min(15, tag.getInt("lightLevel")));
         region.enterFont = normalizeFontId(tag.getString("enterFont"));
         region.enterAnchor = PromptAnchor.clampOrdinal(tag.contains("enterAnchor") ? tag.getInt("enterAnchor") : PromptAnchor.TOP_CENTER.ordinal());
         region.enterOffsetX = clampEnterOffset(tag.getInt("enterOffsetX"));

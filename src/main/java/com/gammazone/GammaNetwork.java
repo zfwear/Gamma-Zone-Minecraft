@@ -29,7 +29,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  */
 public final class GammaNetwork {
     /** 网络协议版本：负载结构变化时递增。 */
-    public static final String PROTOCOL_VERSION = "8";
+    public static final String PROTOCOL_VERSION = "9";
 
     private GammaNetwork() {
     }
@@ -114,7 +114,7 @@ public final class GammaNetwork {
                     com.gammazone.client.ClientGammaState.apply(
                         payload.gamma(), payload.active(), payload.smooth(), payload.smoothSpeed(), payload.zoneName(),
                         payload.shape(), payload.minX(), payload.minY(), payload.minZ(),
-                        payload.maxX(), payload.maxY(), payload.maxZ());
+                        payload.maxX(), payload.maxY(), payload.maxZ(), payload.lightLevel());
                 }
             } catch (Throwable ignored) {
             }
@@ -307,7 +307,8 @@ public final class GammaNetwork {
 
     /** 所在片区状态（含形状与范围，客户端用来做片区内的客户端侧虚拟补光）。 */
     public record GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName,
-                                    int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
+                                    int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                                    int lightLevel)
         implements CustomPacketPayload {
         public static final Type<GammaStatePayload> TYPE =
             new Type<>(ResourceLocation.fromNamespaceAndPath(GammaZoneMod.MODID, "gamma_state"));
@@ -317,7 +318,7 @@ public final class GammaNetwork {
                 public GammaStatePayload decode(RegistryFriendlyByteBuf buf) {
                     return new GammaStatePayload(buf.readFloat(), buf.readBoolean(), buf.readBoolean(), buf.readFloat(),
                         buf.readUtf(256), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                        buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
+                        buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt());
                 }
 
                 @Override
@@ -334,11 +335,17 @@ public final class GammaNetwork {
                     buf.writeVarInt(p.maxX());
                     buf.writeVarInt(p.maxY());
                     buf.writeVarInt(p.maxZ());
+                    buf.writeVarInt(p.lightLevel());
                 }
             };
 
         public GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName) {
-            this(gamma, active, smooth, smoothSpeed, zoneName, 0, 0, 0, 0, 0, 0, 0);
+            this(gamma, active, smooth, smoothSpeed, zoneName, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+
+        public GammaStatePayload(float gamma, boolean active, boolean smooth, float smoothSpeed, String zoneName,
+                                 int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+            this(gamma, active, smooth, smoothSpeed, zoneName, shape, minX, minY, minZ, maxX, maxY, maxZ, 0);
         }
 
         @Override
@@ -350,7 +357,7 @@ public final class GammaNetwork {
     public record OpenZoneSettingsPayload(String zoneId, String displayName, float gamma,
                                           boolean smooth, float smoothSpeed, boolean fullHeight,
                                           boolean announce, boolean leaveAnnounce, boolean visibleBoost, boolean noSpawn,
-                                          int shape, String enterText, PromptStyle style,
+                                          int lightLevel, int shape, String enterText, PromptStyle style,
                                           int minX, int minY, int minZ, int maxX, int maxY, int maxZ)
         implements CustomPacketPayload {
         public static final Type<OpenZoneSettingsPayload> TYPE =
@@ -369,6 +376,7 @@ public final class GammaNetwork {
                     boolean leaveAnnounce = buf.readBoolean();
                     boolean visibleBoost = buf.readBoolean();
                     boolean noSpawn = buf.readBoolean();
+                    int lightLevel = buf.readVarInt();
                     int shape = buf.readVarInt();
                     String enterText = buf.readUtf(256);
                     PromptStyle style = PromptStyle.read(buf);
@@ -379,7 +387,7 @@ public final class GammaNetwork {
                     int maxY = buf.readVarInt();
                     int maxZ = buf.readVarInt();
                     return new OpenZoneSettingsPayload(zoneId, displayName, gamma, smooth, smoothSpeed, fullHeight,
-                        announce, leaveAnnounce, visibleBoost, noSpawn, shape, enterText, style,
+                        announce, leaveAnnounce, visibleBoost, noSpawn, lightLevel, shape, enterText, style,
                         minX, minY, minZ, maxX, maxY, maxZ);
                 }
 
@@ -395,6 +403,7 @@ public final class GammaNetwork {
                     buf.writeBoolean(p.leaveAnnounce());
                     buf.writeBoolean(p.visibleBoost());
                     buf.writeBoolean(p.noSpawn());
+                    buf.writeVarInt(p.lightLevel());
                     buf.writeVarInt(p.shape());
                     buf.writeUtf(p.enterText() == null ? "" : p.enterText(), 256);
                     (p.style() == null ? PromptStyle.defaults() : p.style()).write(buf);
@@ -409,14 +418,15 @@ public final class GammaNetwork {
 
         public static OpenZoneSettingsPayload from(GammaRegion r) {
             return new OpenZoneSettingsPayload(r.id, r.displayName(), r.gamma, r.smooth, r.smoothSpeed,
-                r.fullHeight, r.announce, r.leaveAnnounce, r.visibleBoost, r.noSpawn,
+                r.fullHeight, r.announce, r.leaveAnnounce, r.visibleBoost, r.noSpawn, r.lightLevel,
                 r.shape.ordinal(), r.enterText, PromptStyle.from(r),
                 r.min.getX(), r.min.getY(), r.min.getZ(), r.max.getX(), r.max.getY(), r.max.getZ());
         }
 
         public OpenZoneSettingsPayload sanitized() {
             return new OpenZoneSettingsPayload(zoneId, displayName, gamma, smooth, smoothSpeed, fullHeight,
-                announce, leaveAnnounce, visibleBoost, noSpawn, shape, enterText == null ? "" : enterText,
+                announce, leaveAnnounce, visibleBoost, noSpawn, GammaRegion.clampLightLevel(lightLevel),
+                shape, enterText == null ? "" : enterText,
                 (style == null ? PromptStyle.defaults() : style).sanitized(), minX, minY, minZ, maxX, maxY, maxZ);
         }
 
@@ -489,10 +499,18 @@ public final class GammaNetwork {
 
     /** 开启“视野外可见提亮”的片区（客户端每 tick 用镜头视锥判断是否在视野内）。 */
     public record BoostZone(String zoneId, String displayName, float gamma, boolean smooth, float smoothSpeed,
-                            int priority, int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+                            int priority, int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                            int lightLevel) {
+        public BoostZone(String zoneId, String displayName, float gamma, boolean smooth, float smoothSpeed,
+                         int priority, int shape, int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {
+            this(zoneId, displayName, gamma, smooth, smoothSpeed, priority, shape,
+                minX, minY, minZ, maxX, maxY, maxZ, 0);
+        }
+
         public static BoostZone from(GammaRegion r) {
             return new BoostZone(r.id, r.displayName(), r.gamma, r.smooth, r.smoothSpeed, r.priority,
-                r.shape.ordinal(), r.min.getX(), r.min.getY(), r.min.getZ(), r.max.getX(), r.max.getY(), r.max.getZ());
+                r.shape.ordinal(), r.min.getX(), r.min.getY(), r.min.getZ(), r.max.getX(), r.max.getY(), r.max.getZ(),
+                r.lightLevel);
         }
     }
 
@@ -510,7 +528,7 @@ public final class GammaNetwork {
                         list.add(new BoostZone(buf.readUtf(256), buf.readUtf(512), buf.readFloat(),
                             buf.readBoolean(), buf.readFloat(), buf.readVarInt(), buf.readVarInt(),
                             buf.readVarInt(), buf.readVarInt(), buf.readVarInt(),
-                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
+                            buf.readVarInt(), buf.readVarInt(), buf.readVarInt(), buf.readVarInt()));
                     }
                     return new BoostZonesPayload(list);
                 }
@@ -534,6 +552,7 @@ public final class GammaNetwork {
                         buf.writeVarInt(z.maxX());
                         buf.writeVarInt(z.maxY());
                         buf.writeVarInt(z.maxZ());
+                        buf.writeVarInt(z.lightLevel());
                     }
                 }
             };
