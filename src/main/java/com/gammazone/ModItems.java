@@ -1,6 +1,5 @@
 package com.gammazone;
 
-import com.gammazone.item.GammaTunerItem;
 import com.gammazone.item.ZoneCoreItem;
 import com.gammazone.item.ZoneEraserItem;
 import com.gammazone.item.ZoneManagerItem;
@@ -22,9 +21,6 @@ public final class ModItems {
 
     public static final DeferredItem<ZoneCoreItem> GAMMA_CORE = ITEMS.register("gamma_core",
         () -> new ZoneCoreItem(new Item.Properties().stacksTo(16)));
-
-    public static final DeferredItem<GammaTunerItem> GAMMA_TUNER = ITEMS.register("gamma_tuner",
-        () -> new GammaTunerItem(new Item.Properties().stacksTo(1)));
 
     public static final DeferredItem<ZoneEraserItem> ZONE_ERASER = ITEMS.register("zone_eraser",
         () -> new ZoneEraserItem(new Item.Properties().stacksTo(1)));

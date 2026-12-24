@@ -143,7 +143,7 @@ public final class GammaManager {
             return false;
         }
         Item item = stack.getItem();
-        return item == ModItems.ZONE_RULER.get() || item == ModItems.GAMMA_CORE.get() || item == ModItems.GAMMA_TUNER.get()
+        return item == ModItems.ZONE_RULER.get() || item == ModItems.GAMMA_CORE.get()
             || item == ModItems.ZONE_ERASER.get() || item == ModItems.ZONE_PROBE.get() || item == ModItems.ZONE_MANAGER.get();
     }
 

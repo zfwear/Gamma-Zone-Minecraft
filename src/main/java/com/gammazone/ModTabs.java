@@ -25,7 +25,6 @@ public final class ModTabs {
             .displayItems((params, output) -> {
                 output.accept(ModItems.ZONE_RULER.get());
                 output.accept(ModItems.GAMMA_CORE.get());
-                output.accept(ModItems.GAMMA_TUNER.get());
                 output.accept(ModItems.ZONE_ERASER.get());
                 output.accept(ModItems.ZONE_PROBE.get());
                 output.accept(ModItems.ZONE_MANAGER.get());

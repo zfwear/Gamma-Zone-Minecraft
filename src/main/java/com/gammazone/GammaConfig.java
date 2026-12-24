@@ -16,7 +16,6 @@ public final class GammaConfig {
     public static final ModConfigSpec.DoubleValue DEFAULT_GAMMA;
     public static final ModConfigSpec.DoubleValue MIN_GAMMA;
     public static final ModConfigSpec.DoubleValue MAX_GAMMA;
-    public static final ModConfigSpec.DoubleValue GAMMA_STEP;
     public static final ModConfigSpec.IntValue DEFAULT_RADIUS;
     public static final ModConfigSpec.IntValue TUNER_RANGE;
     public static final ModConfigSpec.IntValue MAX_ZONES;
@@ -48,14 +47,11 @@ public final class GammaConfig {
         DEFAULT_GAMMA = builder
             .comment("新创建片区时使用的默认伽马值")
             .defineInRange("defaultGamma", 4.0D, 0.0D, 100.0D);
-        GAMMA_STEP = builder
-            .comment("伽马值调谐器每次右键调整的步长")
-            .defineInRange("gammaStep", 0.5D, 0.05D, 5.0D);
         DEFAULT_RADIUS = builder
             .comment("伽马值片区核心未使用选区、直接对方块创建时，以该方块为中心的立方体半边长")
             .defineInRange("defaultRadius", 16, 1, 256);
         TUNER_RANGE = builder
-            .comment("调谐器 / 清除器 / 探针在玩家不在片区内时，寻找附近片区的最大距离（格）")
+            .comment("清除器 / 探针在玩家不在片区内时，寻找附近片区的最大距离（格）")
             .defineInRange("tunerRange", 64, 1, 1024);
         MAX_ZONES = builder
             .comment("世界内允许存在的片区总数上限")

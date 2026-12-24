@@ -3,7 +3,6 @@
 
   "item.gammazone.zone_ruler": "Zone Ruler",
   "item.gammazone.gamma_core": "Gamma Value Zone Core",
-  "item.gammazone.gamma_tuner": "Gamma Value Tuner",
   "item.gammazone.zone_eraser": "Zone Eraser",
   "item.gammazone.zone_probe": "Zone Probe",
   "item.gammazone.zone_manager": "Zone Manager",
@@ -15,10 +14,6 @@
   "tooltip.gammazone.gamma_core.1": "Right-click inside a zone: open its settings (smooth, speed, full height, shape, entry text)",
   "tooltip.gammazone.gamma_core.2": "Sneak + right-click, or right-click outside a zone: create from selection; with no selection, right-click a block for a default-radius cube",
   "tooltip.gammazone.gamma_core.3": "New zones use the default gamma, smooth transition and full-height settings from config",
-
-  "tooltip.gammazone.gamma_tuner.1": "Right-click: increase target zone gamma by step",
-  "tooltip.gammazone.gamma_tuner.2": "Sneak + right-click: decrease target zone gamma by step",
-  "tooltip.gammazone.gamma_tuner.3": "Target: the zone you are in, otherwise the nearest one",
 
   "tooltip.gammazone.zone_eraser.1": "Right-click: remove the zone currently affecting you",
   "tooltip.gammazone.zone_eraser.2": "Outside a zone: remove the nearest one",
