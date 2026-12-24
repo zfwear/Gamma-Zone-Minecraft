@@ -13,6 +13,8 @@ public final class GammaClientConfig {
     public static final ModConfigSpec.BooleanValue SHOW_HUD;
     public static final ModConfigSpec.BooleanValue SHOW_BOUNDARIES;
     public static final ModConfigSpec.BooleanValue NON_SHADER_LIGHT_MODE;
+    public static final ModConfigSpec.BooleanValue PATH_TRACING_SAFE_MODE;
+    public static final ModConfigSpec.ConfigValue<String> PATH_TRACING_KEYWORDS;
     public static final ModConfigSpec.BooleanValue SHOW_ENTRY_MESSAGES;
     public static final ModConfigSpec.BooleanValue SHOW_LEAVE_MESSAGES;
     public static final ModConfigSpec.BooleanValue PERSONAL_GAMMA_ENABLED;
@@ -36,6 +38,12 @@ public final class GammaClientConfig {
         NON_SHADER_LIGHT_MODE = builder
             .comment("非光影亮度模式：不开光影时也使用光影下的虚拟补光方案（把片区内方块光照等级统一抬高），而不是改写伽马值；关闭后不开光影时恢复原来的伽马覆盖")
             .define("nonShaderLightMode", true);
+        PATH_TRACING_SAFE_MODE = builder
+            .comment("路径追踪兼容保护：检测到路径追踪类光影包时，自动停用本机全部画面效果（虚拟补光、调色、伽马覆盖），避免与路径追踪管线冲突导致崩溃；关闭后则照常尝试生效")
+            .define("pathTracingSafeMode", true);
+        PATH_TRACING_KEYWORDS = builder
+            .comment("判定路径追踪光影包的名称关键词（小写、逗号分隔，匹配光影包文件名）")
+            .define("pathTracingKeywords", "ptgi,path,raytrac,ray trace,rtx,continuumrt,continuum rt,sspt,nostalgia");
         SHOW_ENTRY_MESSAGES = builder
             .comment("是否显示进入片区时的提示文字（服务端装有本模组时生效；关闭不影响离开提示）")
             .define("showEntryMessages", true);

@@ -175,7 +175,10 @@ public final class ClientEvents {
                 + " §7| §r虚拟光队列=" + ClientVirtualLight.queuedCount()
                 + " §7| §r色彩=" + (ClientGammaState.isColorActive(0.0F)
                     ? String.format(java.util.Locale.ROOT, "开(%.2f)", ClientGammaState.getRenderColor(0.0F)[5]) : "关")
-                + " §7| §rAI自动=" + (ClientGammaState.isAiEnhanceEnabled() ? "开(需NPU运行时)" : "关");
+                + " §7| §rAI自动=" + (ClientGammaState.isAiEnhanceEnabled() ? "开(需NPU运行时)" : "关")
+                + " §7| §r光影包=" + (ShaderCompat.getCurrentPackName().isEmpty() ? "无" : ShaderCompat.getCurrentPackName())
+                + " §7| §r路径追踪保护=" + (ShaderCompat.isPathTracingActive()
+                    ? (ShaderCompat.isPathTracingSafeSkip() ? "生效中(本机效果已停用)" : "检测到但保护已关闭") : "未触发");
             src.sendSuccess(() -> Component.literal(msg), false);
             return 1;
         }));

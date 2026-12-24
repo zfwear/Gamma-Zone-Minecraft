@@ -74,6 +74,9 @@ public final class ShaderBrightnessOverlay {
             return;
         }
         try {
+            if (ShaderCompat.isPathTracingSafeSkip()) {
+                return;
+            }
             float partial = deltaTracker == null ? 0.0F : deltaTracker.getGameTimeDeltaPartialTick(false);
             // 片区色彩调色（提亮 + 色彩特化片区）：仅所在片区启用，渲染线程原地做一次拷贝+调色
             if (!disableGrade && ClientGammaState.isColorActive(partial)) {

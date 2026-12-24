@@ -182,7 +182,7 @@ public final class ClientGammaState {
     }
 
     private static void updateColorMix() {
-        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get()) {
+        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get() || ShaderCompat.isPathTracingSafeSkip()) {
             colorMix = 0.0F;
             return;
         }
@@ -230,7 +230,8 @@ public final class ClientGammaState {
      */
     private static void updateVirtualLightZones() {
         boolean lightMode = ShaderCompat.isShaderPackInUse() || GammaClientConfig.NON_SHADER_LIGHT_MODE.get();
-        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get() || !lightMode) {
+        if (GammaClientConfig.DISABLE_MOD.get() || GammaClientConfig.PERSONAL_GAMMA_ENABLED.get() || !lightMode
+            || ShaderCompat.isPathTracingSafeSkip()) {
             if (!lastLightSig.isEmpty()) {
                 lastLightSig = "";
                 ClientVirtualLight.setZones(java.util.Collections.emptyList());
@@ -263,6 +264,12 @@ public final class ClientGammaState {
     }
 
     private static void tickInternal() {
+        if (ShaderCompat.isPathTracingSafeSkip()) {
+            if (overrideActive || personalApplied) {
+                reset();
+            }
+            return;
+        }
         if (GammaClientConfig.DISABLE_MOD.get()) {
             if (overrideActive || personalApplied) {
                 reset();

@@ -183,7 +183,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File gamma-zone\tools\run_selftes
 - **片区色彩调色（P2）**：片区新增 5 个色彩参数——曝光补偿（-1~1 EV）、对比度（0.5~1.5）、饱和度（0~2）、鲜艳度（0~1）、色温（-1 冷 ~ +1 暖），以及“AI 自动亮度与色彩”开关（NPU 原型预留，目前不影响手动参数）。片区设置界面变为 3 页：基础设置 / 色彩设置 / 提示样式；基础页的虚拟补光滑块会显示自动换算后的实际等级并提示偏暗。命令新增 `/gammazone set <id> colorexposure|colorcontrast|colorsaturation|colorvibrance|colortemp <值>` 与 `/gammazone set <id> ai 开|关`。
 - 色彩调色仅对“玩家所在片区”生效：通过自定义核心着色器 `gammazone_grade` 在游戏画面渲染完成后做一次拷贝 + 全屏调色（关闭混合，不会重影），进入/离开按片区平滑速率淡入淡出；非光影与光影模式都可用。视野外往内看仍然走每个片区的“视野外提亮”开关（虚拟方块光提亮）。
 - 网络协议版本升到 **10**：服务端与客户端需同时使用此版本 jar（旧版可进服但收不到色彩字段）。
-- 离线自测：161 项全部通过。
+- **路径追踪兼容保护**：每 0.5 秒读取当前光影包名，命中 `pathTracingKeywords`（默认含 ptgi、path、raytrac、ray trace、rtx、continuumrt、sspt、nostalgia）时视为路径追踪类光影，若 `pathTracingSafeMode=true`（默认）则自动停用本机全部画面效果（虚拟补光、调色、伽马覆盖），避免与路径追踪管线冲突导致崩溃；`/gammazoneclient` 可查看当前光影包与保护状态。
+- 已移除「伽马值调谐器」（gamma_tuner）道具及其配方、进度、贴图和配置项。
+- 离线自测：160 项全部通过。
 
 ## 1.2.0 更新
 
